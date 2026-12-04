@@ -38,7 +38,7 @@ The work is split into milestones. Each one ends with a game you can play.
 
 - ✅ Gun sounds, zombie groans, footsteps, music that builds as waves rise
 - ✅ 3D models and animations for zombies (walk, attack, death fall) and guns (with first-person hands)
-- Better 3D models for players
+- ✅ Detailed survivor models: faces, hair, clothes, walking and two-handed gun holding
 - Blood and impact particles, screen shake, better muzzle flash
 - ✅ Settings: mouse sensitivity, music and effects volume
 - Settings: graphics quality, field of view

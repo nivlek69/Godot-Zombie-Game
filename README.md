@@ -106,7 +106,9 @@ shapes, so nothing was downloaded.
   limp, sway, reach for you when they attack, and fall over when they die.
 - Guns: each of the 6 guns has its own model, held in your hands in first person.
   Other players see the gun you're holding. Gun colours still apply.
-- To **change** a model, edit `tools/make_models.gd` and run:
+- Survivors: built in `scripts/character_model.gd` (so your colours and gear can
+  change them). Other players walk, look up and down, and hold their gun with both hands.
+- To **change** a zombie or gun model, edit `tools/make_models.gd` and run:
   `C:\Godot\Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tools/make_models.gd`
 - To **replace** a model with one you made in Blender, save it as a `.glb` with the
   same name. Zombies need joints with the same names (Hips, Spine, Head, ArmL,

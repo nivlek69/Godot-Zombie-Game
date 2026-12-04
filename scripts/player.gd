@@ -51,6 +51,11 @@ var bob_time := 0.0
 var shown_weapon := ""
 var last_position := Vector3.ZERO
 var step_distance := 0.0
+## The body's joints (see character_model.gd), for animating other players.
+var rig := {}
+var walk_phase := 0.0
+var walk_amount := 0.0
+var body_last_pos := Vector3.ZERO
 
 
 ## Called right after creation, on every computer, before the player
@@ -74,6 +79,8 @@ func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
 	# What other players see
 	body = CharacterModel.build(look)
 	add_child(body)
+	for joint_name in ["Hips", "Spine", "Head", "ArmL", "ForearmL", "ArmR", "ForearmR", "LegL", "ShinL", "LegR", "ShinR", "GunAnchor"]:
+		rig[joint_name] = body.find_child(joint_name, true, false)
 
 	name_tag = Label3D.new()
 	name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -126,6 +133,7 @@ func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
 func _ready() -> void:
 	is_local = peer_id == multiplayer.get_unique_id()
 	camera.current = is_local
+	gun_pivot.visible = is_local # your own first-person gun; others see held_gun
 	body.visible = not is_local
 	name_tag.visible = not is_local
 	reset_loadout()
@@ -352,6 +360,7 @@ func _process(delta: float) -> void:
 		name_tag.modulate = Color(1, 0.3, 0.3) if downed else Color.WHITE
 		body.rotation.x = lerp_angle(body.rotation.x, -PI / 2.0 if downed else 0.0, 6.0 * delta)
 		body.position.y = lerpf(body.position.y, 0.4 if downed else 0.0, 6.0 * delta)
+		_animate_body(delta)
 
 
 ## Footstep sounds for every survivor, based on how far they moved.
@@ -395,9 +404,8 @@ func _update_gun_model() -> void:
 	if held_gun:
 		held_gun.queue_free()
 	held_gun = _make_gun(current_weapon, finish)
-	held_gun.position = Vector3(0.3, 1.05, -0.28)
-	held_gun.scale = Vector3.ONE * 1.3
-	body.add_child(held_gun)
+	held_gun.position = Vector3(0.13, -0.1, -0.34)
+	rig["GunAnchor"].add_child(held_gun)
 
 
 ## Loads a gun model and paints its "finish" parts in the gun's colour.
@@ -436,3 +444,47 @@ func _limb(parent: Node3D, from: Vector3, to: Vector3, thickness: float, color: 
 	var dir := to - from
 	var mi := Fx.add_mesh(parent, Fx.box(Vector3(thickness, thickness, dir.length())), color, (from + to) * 0.5)
 	mi.basis = Basis.looking_at(dir, Vector3.UP)
+
+## Other players: legs walk, the gun follows where they look, and the hands
+## reach for the gun (a simple two-bone arm solver).
+func _animate_body(delta: float) -> void:
+	var moved := Vector3(global_position.x - body_last_pos.x, 0, global_position.z - body_last_pos.z).length()
+	body_last_pos = global_position
+	var speed := moved / maxf(delta, 0.001)
+	walk_amount = move_toward(walk_amount, clampf(speed / WALK_SPEED, 0.0, 1.3), delta * 5.0)
+	walk_phase += delta * (2.0 + speed * 1.4)
+	var s := sin(walk_phase)
+	var w := minf(walk_amount, 1.0)
+	rig["LegL"].rotation.x = s * 0.6 * walk_amount
+	rig["LegR"].rotation.x = -s * 0.6 * walk_amount
+	rig["ShinL"].rotation.x = -maxf(0.0, -cos(walk_phase)) * 0.9 * w
+	rig["ShinR"].rotation.x = -maxf(0.0, cos(walk_phase)) * 0.9 * w
+	rig["Hips"].position.y = CharacterModel.HIP_Y - absf(cos(walk_phase)) * 0.035 * w
+	var breathe := sin(Time.get_ticks_msec() * 0.002) * 0.015
+	var pitch := clampf(head.rotation.x, -1.2, 1.2)
+	rig["Spine"].rotation = Vector3(pitch * 0.15 - 0.05 * w + breathe, -s * 0.08 * w, 0)
+	rig["Head"].rotation.x = pitch * 0.55
+	rig["GunAnchor"].rotation.x = pitch * 0.85
+	if held_gun:
+		var grip := held_gun.find_child("Foregrip", true, false) as Node3D
+		_reach(rig["ArmR"], rig["ForearmR"], held_gun.global_position, Vector3(1, -1, 0.3))
+		if grip:
+			_reach(rig["ArmL"], rig["ForearmL"], grip.global_position, Vector3(-1, -1, 0.3))
+
+
+## Points an arm so its hand lands on target (elbow bends toward pole).
+func _reach(arm: Node3D, forearm: Node3D, target_global: Vector3, pole: Vector3) -> void:
+	var spine := arm.get_parent() as Node3D
+	var target: Vector3 = spine.global_transform.affine_inverse() * target_global
+	var a := CharacterModel.UPPER_ARM
+	var b := CharacterModel.FOREARM
+	var d := target - arm.position
+	var dist := clampf(d.length(), 0.1, a + b - 0.005)
+	var dir := d.normalized()
+	var cos_a := clampf((a * a + dist * dist - b * b) / (2.0 * a * dist), -1.0, 1.0)
+	var perp := (pole - dir * pole.dot(dir)).normalized()
+	var upper := dir * cos_a + perp * sqrt(1.0 - cos_a * cos_a)
+	var elbow := arm.position + upper * a
+	var fore := (arm.position + dir * dist - elbow).normalized()
+	arm.basis = Basis(Quaternion(Vector3.DOWN, upper))
+	forearm.basis = arm.basis.inverse() * Basis(Quaternion(Vector3.DOWN, fore))
