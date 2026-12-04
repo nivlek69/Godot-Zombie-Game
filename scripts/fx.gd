@@ -19,6 +19,15 @@ static func sphere(radius: float) -> SphereMesh:
 	return m
 
 
+static func cylinder(radius: float, height: float) -> CylinderMesh:
+	var m := CylinderMesh.new()
+	m.top_radius = radius
+	m.bottom_radius = radius
+	m.height = height
+	m.radial_segments = 20
+	return m
+
+
 static func capsule(radius: float, height: float) -> CapsuleMesh:
 	var m := CapsuleMesh.new()
 	m.radius = radius

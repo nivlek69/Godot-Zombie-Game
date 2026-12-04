@@ -6,6 +6,7 @@ extends CharacterBody3D
 
 const Weapons = preload("res://scripts/weapons.gd")
 const Fx = preload("res://scripts/fx.gd")
+const CharacterModel = preload("res://scripts/character_model.gd")
 
 const WALK_SPEED := 5.0
 const SPRINT_SPEED := 8.0
@@ -17,6 +18,7 @@ const GUN_BASE := Vector3(0.22, -0.2, -0.45)
 
 var main
 var peer_id := 1
+var look := {}
 ## Synced so everyone can see which gun you're holding.
 var current_weapon := "pistol"
 
@@ -41,8 +43,9 @@ var shown_weapon := ""
 
 ## Called right after creation, on every computer, before the player
 ## enters the scene.
-func setup(id: int, pos: Vector3) -> void:
+func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
 	peer_id = id
+	look = player_look
 	name = str(id)
 	position = pos
 	collision_layer = 2
@@ -57,12 +60,8 @@ func setup(id: int, pos: Vector3) -> void:
 	add_child(shape)
 
 	# What other players see
-	body = Node3D.new()
-	body.name = "Body"
+	body = CharacterModel.build(look)
 	add_child(body)
-	var shirt := Color.from_hsv(fmod(id * 0.137, 1.0), 0.6, 0.8)
-	Fx.add_mesh(body, Fx.capsule(0.36, 1.35), shirt, Vector3(0, 0.72, 0))
-	Fx.add_mesh(body, Fx.sphere(0.21), Color(0.85, 0.68, 0.55), Vector3(0, 1.6, 0))
 
 	name_tag = Label3D.new()
 	name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -163,6 +162,7 @@ func hud_info() -> Dictionary:
 	var a = ammo.get(current_weapon, {"mag": 0, "reserve": 0})
 	return {
 		"weapon": Weapons.DATA[current_weapon]["name"],
+		"level": Profile.gun_level(current_weapon),
 		"mag": a["mag"],
 		"reserve": a["reserve"],
 		"reloading": reload_left > 0.0,
@@ -173,7 +173,12 @@ func hud_info() -> Dictionary:
 
 func _fill_ammo(weapon: String) -> void:
 	var d = Weapons.DATA[weapon]
-	ammo[weapon] = {"mag": d["mag"], "reserve": d["reserve"]}
+	ammo[weapon] = {"mag": _mag_size(weapon), "reserve": d["reserve"]}
+
+
+## Magazine size, bigger as your gun levels up.
+func _mag_size(weapon: String) -> int:
+	return Profile.gun_mag(weapon, Weapons.DATA[weapon]["mag"])
 
 
 func _switch(weapon: String) -> void:
@@ -232,11 +237,11 @@ func _physics_process(delta: float) -> void:
 	if not captured or dead:
 		input = Vector2.ZERO
 	var direction := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
-	var speed := WALK_SPEED
+	var speed := WALK_SPEED * Profile.speed_mult()
 	if downed:
 		speed = CRAWL_SPEED
 	elif Input.is_action_pressed("sprint") and input.y < 0:
-		speed = SPRINT_SPEED
+		speed = SPRINT_SPEED * Profile.speed_mult()
 	var accel := 10.0 if is_on_floor() else 2.5
 	velocity.x = move_toward(velocity.x, direction.x * speed, accel * speed * delta)
 	velocity.z = move_toward(velocity.z, direction.z * speed, accel * speed * delta)
@@ -291,16 +296,15 @@ func _handle_gun(delta: float, downed: bool, dead: bool, captured: bool) -> void
 func _start_reload() -> void:
 	var d = Weapons.DATA[current_weapon]
 	var a = ammo[current_weapon]
-	if reload_left > 0.0 or a["mag"] >= d["mag"] or a["reserve"] <= 0:
+	if reload_left > 0.0 or a["mag"] >= _mag_size(current_weapon) or a["reserve"] <= 0:
 		return
-	reload_left = d["reload"]
+	reload_left = d["reload"] * Profile.reload_mult() * Profile.gun_reload_mult(current_weapon)
 
 
 func _finish_reload() -> void:
 	reload_left = 0.0
-	var d = Weapons.DATA[current_weapon]
 	var a = ammo[current_weapon]
-	var take: int = mini(d["mag"] - a["mag"], a["reserve"])
+	var take: int = mini(_mag_size(current_weapon) - a["mag"], a["reserve"])
 	a["mag"] += take
 	a["reserve"] -= take
 
@@ -337,6 +341,9 @@ func _update_gun_model() -> void:
 	var mesh := Fx.box(size)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = d["color"]
+	var skin_index := int(look.get("gun_skins", {}).get(current_weapon, 0))
+	if skin_index > 0 and skin_index < Profile.GUN_SKINS.size():
+		mat.albedo_color = Profile.GUN_SKINS[skin_index]["color"]
 	mat.metallic = 0.5
 	mat.roughness = 0.45
 	gun_mesh.mesh = mesh

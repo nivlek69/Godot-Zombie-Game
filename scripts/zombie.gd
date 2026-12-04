@@ -10,6 +10,9 @@ const TYPES := {
 	"walker": {"hp": 100.0, "speed": 2.4, "damage": 20.0, "size": 1.0, "color": Color(0.35, 0.48, 0.3)},
 	"runner": {"hp": 55.0, "speed": 5.2, "damage": 12.0, "size": 0.9, "color": Color(0.55, 0.47, 0.33)},
 	"brute": {"hp": 550.0, "speed": 1.9, "damage": 45.0, "size": 1.45, "color": Color(0.3, 0.33, 0.45)},
+	# Story bosses
+	"butcher": {"hp": 2500.0, "speed": 2.6, "damage": 40.0, "size": 1.75, "color": Color(0.5, 0.12, 0.1)},
+	"patient_zero": {"hp": 4500.0, "speed": 3.0, "damage": 55.0, "size": 1.9, "color": Color(0.75, 0.75, 0.68)},
 }
 const GRAVITY := 16.0
 const RISE_TIME := 1.2
@@ -17,6 +20,8 @@ const RISE_TIME := 1.2
 var main
 var ztype := "walker"
 var hp := 100.0
+var max_hp := 100.0
+var title := ""
 var speed := 2.4
 var damage := 20.0
 var size := 1.0
@@ -37,7 +42,9 @@ func setup(data: Dictionary) -> void:
 	ztype = data["type"]
 	var t = TYPES[ztype]
 	var wave: int = data["wave"]
-	hp = t["hp"] * (1.0 + 0.15 * (wave - 1))
+	hp = t["hp"] * (1.0 + 0.15 * (wave - 1)) * float(data.get("hp_mult", 1.0))
+	max_hp = hp
+	title = str(data.get("title", ""))
 	speed = t["speed"] + minf(wave * 0.07, 1.2)
 	damage = t["damage"]
 	size = t["size"]
@@ -73,6 +80,17 @@ func setup(data: Dictionary) -> void:
 	visual.add_child(arms)
 	Fx.add_mesh(arms, Fx.box(Vector3(0.13, 0.13, 0.65)), skin, Vector3(-0.35, 0, -0.3))
 	Fx.add_mesh(arms, Fx.box(Vector3(0.13, 0.13, 0.65)), skin, Vector3(0.35, 0, -0.3))
+
+	if title != "":
+		var tag := Label3D.new()
+		tag.text = title
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.font_size = 56
+		tag.outline_size = 10
+		tag.pixel_size = 0.006
+		tag.modulate = Color(1.0, 0.35, 0.3)
+		tag.position.y = 2.1 * size
+		add_child(tag)
 
 	agent = NavigationAgent3D.new()
 	agent.path_desired_distance = 1.0

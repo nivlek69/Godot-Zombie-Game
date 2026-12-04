@@ -22,6 +22,18 @@ The work is split into milestones. Each one ends with a game you can play.
 - Scoreboard (Tab), best-wave record saved on your PC
 - Night-time town map with fog, flickering street lamps and a graveyard
 
+## Milestone 1b: progression, customization and story ✅
+
+- Two modes the host picks: **Story** and **Endless Waves**
+- Story "Hollow Creek": 3 chapters, radio dialogue, objectives (reach, hold,
+  collect, survive), 2 bosses (The Butcher, Patient Zero), checkpoint retries,
+  chapter unlocks
+- Player level and XP saved per PC; 1 skill point per level
+- 6 character upgrades (health, speed, reload, damage taken, revive, starting points)
+- Gun levels 1 to 10 from kills: damage, magazine, reload, plus unlockable gun colours
+- Character customization (colours, hats, face gear, backpacks) unlocked by level,
+  seen by everyone in the game
+
 ## Milestone 2: sound and feel
 
 - Gun sounds, zombie groans, footsteps, music that builds as waves rise
@@ -47,6 +59,7 @@ The work is split into milestones. Each one ends with a game you can play.
 
 ## Milestone 5: replayability
 
+- Story chapters 4+ on new maps (who took the samples?)
 - More maps, and a randomly generated map mode
 - Unlockable characters and gun skins earned by playing
 - Challenges ("reach wave 15 without the crate"), daily seed runs

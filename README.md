@@ -1,4 +1,4 @@
-﻿# Godot Zombie Game
+# Godot Zombie Game
 
 A co-op online first-person zombie shooter made with Godot 4.7.
 You and up to 7 friends hold out in an abandoned town at night against
@@ -48,16 +48,40 @@ Which address to use:
 | Tab | Scoreboard |
 | Esc | Menu (frees the mouse) |
 
-## How the game plays
+## Game modes
 
-- Waves start after a short break. Each wave has more zombies, and they're faster and tougher.
-- **Walkers** are the basic zombie. **Runners** (from wave 2) are fast but weak.
-  **Brutes** (from wave 4, lots of them every 5th wave) are slow and very tough.
+The host picks the mode on the **Play** tab before hosting. Friends who join play whatever the host picked.
+
+- **Story: Hollow Creek.** 3 chapters to play through together. A ranger on the
+  radio guides you through objectives: find things, collect items, hold an area,
+  survive, and fight two bosses. If everyone goes down, you restart from the
+  current objective. Finishing a chapter unlocks the next one. The whole story is
+  written in `scripts/story.gd`, so it's easy to change or extend.
+- **Endless Waves.** Waves keep coming and keep getting harder. Each one has more
+  zombies, and they're faster and tougher. **Runners** show up from wave 2 and
+  **Brutes** from wave 4, with lots of them every 5th wave. Your best wave is saved.
+
+In both modes:
+
 - Headshots do double damage. Hits and kills earn points, and headshot kills earn more.
 - Spend points at the **Mystery Crate** in the middle of the map for a random gun.
-- At 0 health you're **down**, not dead. A friend can hold **E** next to you for 3 seconds
-  to revive you. After 30 seconds you bleed out and sit out until the next wave.
-- If everyone is down, the game is over and a new one starts. Your best wave is saved.
+- At 0 health you're **down**, not dead. A friend can hold **E** next to you to revive you.
+  After 30 seconds you bleed out and sit out until the next wave or objective.
+
+## Levels, upgrades and customization
+
+Your progress is saved on your own PC and comes with you into anyone's game.
+
+- **XP and levels:** earn XP for kills (more for headshots), surviving waves,
+  reviving friends, finishing objectives, killing bosses and finishing chapters.
+  Every level gives you **1 skill point**.
+- **Upgrades tab:** spend skill points on Vitality (health), Swift Feet (speed),
+  Quick Hands (reload), Thick Skin (less damage), Field Medic (faster revives)
+  and Deep Pockets (more starting points). You can reset them at any time.
+- **Gun levels:** every gun levels up as you get kills with it (up to level 10):
+  more damage, a bigger magazine and a faster reload. Higher levels unlock gun colours.
+- **Character tab:** choose your shirt, pants and skin colour, a hat, face gear
+  and a backpack. More gear unlocks as you level up. Other players see your look.
 
 ## How the code is organised
 
@@ -65,14 +89,18 @@ Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
 
 | File | What it does |
 | --- | --- |
-| `main.gd` | Starts everything, the menu buttons, the HUD updates |
+| `main.gd` | Starts everything and connects the menu, HUD and network |
+| `menu.gd` | Main menu: Play, Character and Upgrades tabs |
+| `profile.gd` | Your saved progress: level, XP, upgrades, gun levels, look |
+| `story.gd` | The story: chapters, objectives and radio lines |
+| `character_model.gd` | Builds a survivor from their chosen look (add new hats here) |
 | `network.gd` | Hosting/joining, and the controls (key bindings) |
-| `director.gd` | The host's game rules: waves, points, health, reviving, crate, shots |
+| `director.gd` | The host's game rules: story and endless modes, points, XP, health, reviving, crate, shots |
 | `player.gd` | A survivor: movement, camera, guns, ammo |
 | `zombie.gd` | A zombie: chasing, attacking, the zombie types |
 | `weapons.gd` | Stats for every gun (edit to rebalance) |
 | `world_builder.gd` | Builds the map |
-| `hud.gd` | Menus and on-screen info |
+| `hud.gd` | On-screen info while playing, radio messages, in-game menu |
 | `fx.gd` | Simple shapes, bullet tracers and impacts |
 
 The host's computer is in charge of zombies, health and points. Each player's
@@ -81,4 +109,4 @@ what they hit.
 
 For testing there are command-line options, e.g.
 `Godot_v4.7.2-stable_win64_console.exe --path . -- --host --bot --quit-after=30`
-(see the top of `main.gd`).
+(see the top of `main.gd`). Add `--profile=test` so tests don't touch your real save.

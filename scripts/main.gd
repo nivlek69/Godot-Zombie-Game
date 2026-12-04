@@ -1,14 +1,18 @@
 extends Node3D
-## The main scene. Builds the map, the HUD and the multiplayer "spawners"
-## (which make players and zombies appear on every computer), and hooks
-## the menu buttons up to hosting and joining.
+## The main scene. Builds the map, the menu, the HUD and the multiplayer
+## "spawners" (which make players and zombies appear on every computer),
+## and hooks the menu buttons up to hosting and joining.
 ##
 ## Testing from the command line (after "--"):
 ##   --host               host straight away
+##   --story=N            host story mode from chapter N (1, 2, 3) instead of endless
+##   --fast-story         story objectives finish by themselves (testing)
 ##   --join=ADDRESS       join straight away
 ##   --name=NAME          your player name
-##   --quit-after=SECONDS close the game automatically
+##   --profile=NAME       use a separate save file (so tests don't touch your real one)
+##   --menu-tab=N         open a main menu tab (0 Play, 1 Character, 2 Upgrades)
 ##   --bot                your player shoots the nearest zombie by itself
+##   --quit-after=SECONDS close the game automatically
 ##   --screenshot=FILE    save a picture of the screen just before quitting
 
 const WorldBuilder = preload("res://scripts/world_builder.gd")
@@ -16,12 +20,13 @@ const Player = preload("res://scripts/player.gd")
 const Zombie = preload("res://scripts/zombie.gd")
 const Director = preload("res://scripts/director.gd")
 const Hud = preload("res://scripts/hud.gd")
+const Menu = preload("res://scripts/menu.gd")
 const Fx = preload("res://scripts/fx.gd")
-
-const SAVE_PATH := "user://save.cfg"
+const Weapons = preload("res://scripts/weapons.gd")
 
 var world: NavigationRegion3D
 var lamps: Array = []
+var blinkers: Array = []
 var players_root: Node3D
 var zombies_root: Node3D
 var effects_root: Node3D
@@ -29,14 +34,18 @@ var player_spawner: MultiplayerSpawner
 var zombie_spawner: MultiplayerSpawner
 var director
 var hud
+var menu
+
+# Story markers (drawn from the host's state on every computer)
+var beacon: Node3D
+var item_markers: Array = []
 
 var in_game := false
 var menu_open := false
-var pending_name := "Survivor"
 var quit_after := -1.0
 var bot := false
-var screenshot_path := ""
 var bot_timer := 0.0
+var screenshot_path := ""
 var time := 0.0
 
 
@@ -44,9 +53,11 @@ func _ready() -> void:
 	var built := WorldBuilder.build(self)
 	world = built["region"]
 	lamps = built["lamps"]
+	blinkers = built["blinkers"]
 	players_root = _make_group_node("Players")
 	zombies_root = _make_group_node("Zombies")
 	effects_root = _make_group_node("Effects")
+	_build_beacon()
 
 	player_spawner = MultiplayerSpawner.new()
 	player_spawner.name = "PlayerSpawner"
@@ -68,18 +79,23 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)
-	hud.host_pressed.connect(_on_host_pressed)
-	hud.join_pressed.connect(_on_join_pressed)
 	hud.resume_pressed.connect(func(): _set_menu_open(false))
 	hud.leave_pressed.connect(_leave_game)
-	hud.set_best(_load_best())
+
+	menu = Menu.new()
+	menu.name = "Menu"
+	add_child(menu)
+	menu.host_pressed.connect(_on_host_pressed)
+	menu.join_pressed.connect(_on_join_pressed)
 	if Network.last_message != "":
-		hud.set_status(Network.last_message)
+		menu.set_status(Network.last_message)
 		Network.last_message = ""
 
 	Network.connected.connect(_on_connected)
 	Network.connect_failed.connect(_on_connect_failed)
 	Network.server_lost.connect(_on_server_lost)
+	Profile.leveled_up.connect(_on_level_up)
+	Profile.gun_leveled_up.connect(_on_gun_level_up)
 
 	_read_command_line.call_deferred()
 
@@ -100,7 +116,7 @@ func get_player_node(id: int) -> Node:
 func _spawn_player(data: Variant) -> Node:
 	var p := Player.new()
 	p.main = self
-	p.setup(data["id"], data["pos"])
+	p.setup(data["id"], data["pos"], data.get("look", {}))
 	return p
 
 
@@ -113,39 +129,38 @@ func _spawn_zombie(data: Variant) -> Node:
 
 # ================================================================ hosting / joining
 
-func _on_host_pressed(player_name: String) -> void:
+func _on_host_pressed(mode: String, chapter: int) -> void:
 	var err := Network.host_game()
 	if err != OK:
-		hud.set_status("Couldn't host (error %d). Is another copy of the game already hosting on this PC?" % err)
+		menu.set_status("Couldn't host (error %d). Is another copy of the game already hosting on this PC?" % err)
 		return
 	# Work out where zombies can walk.
 	world.bake_navigation_mesh(false)
 	multiplayer.peer_connected.connect(director.on_peer_connected)
 	multiplayer.peer_disconnected.connect(director.on_peer_disconnected)
-	director.start_server()
-	director.add_player(1, player_name)
+	director.start_server(mode, chapter)
+	director.add_player(1, Profile.server_summary(Weapons.DATA.keys()))
 	_enter_game()
 	var ips := Network.local_addresses()
-	hud.announce("You're hosting!\nFriends join: %s" % (", ".join(ips) if not ips.is_empty() else "your IP"), 6.0)
+	hud.announce("You're hosting!\nFriends join: %s" % (", ".join(ips) if not ips.is_empty() else "your IP"), 5.0)
 
 
-func _on_join_pressed(player_name: String, address: String) -> void:
-	pending_name = player_name
+func _on_join_pressed(address: String) -> void:
 	var err := Network.join_game(address)
 	if err != OK:
-		hud.set_status("Couldn't start connecting (error %d)." % err)
+		menu.set_status("Couldn't start connecting (error %d)." % err)
 		return
-	hud.set_status("Connecting to %s ..." % address)
+	menu.set_status("Connecting to %s ..." % address)
 
 
 func _on_connected() -> void:
-	director.register_name.rpc_id(1, pending_name)
+	director.register_player.rpc_id(1, Profile.server_summary(Weapons.DATA.keys()))
 	_enter_game()
 	print("[client] Connected as peer %d." % multiplayer.get_unique_id())
 
 
 func _on_connect_failed() -> void:
-	hud.set_status("Couldn't connect. Check the address, and that the host's game is running.")
+	menu.set_status("Couldn't connect. Check the address, and that the host's game is running.")
 
 
 func _on_server_lost() -> void:
@@ -155,7 +170,9 @@ func _on_server_lost() -> void:
 
 func _enter_game() -> void:
 	in_game = true
-	hud.show_game()
+	menu.visible = false
+	hud.visible = true
+	get_viewport().gui_release_focus()
 	_set_menu_open(false)
 
 
@@ -165,6 +182,7 @@ func _leave_game() -> void:
 
 
 func _reload() -> void:
+	Profile.save_profile()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().reload_current_scene()
 
@@ -201,8 +219,10 @@ func _process(delta: float) -> void:
 		_print_test_summary()
 		if screenshot_path != "":
 			get_viewport().get_texture().get_image().save_png(screenshot_path)
+		Profile.save_profile()
 		get_tree().quit()
-	_flicker_lamps()
+	_animate_props()
+	_update_story_markers()
 	if in_game:
 		_update_hud()
 		if bot:
@@ -233,7 +253,7 @@ func _update_hud() -> void:
 	hud.update_game(director.state, me, gun, prompt)
 
 
-func _flicker_lamps() -> void:
+func _animate_props() -> void:
 	for i in lamps.size():
 		var light: OmniLight3D = lamps[i]
 		var energy := 2.0 + sin(time * 2.0 + i) * 0.15
@@ -241,6 +261,61 @@ func _flicker_lamps() -> void:
 		if i % 3 == 1 and fmod(time + i * 1.7, 6.0) < 0.5:
 			energy = 0.2 if sin(time * 60.0 + i) > 0.0 else 1.8
 		light.light_energy = energy
+	for b in blinkers:
+		b.visible = fmod(time, 1.2) < 0.7
+
+
+# ================================================================ story markers
+
+func _build_beacon() -> void:
+	beacon = Node3D.new()
+	beacon.visible = false
+	add_child(beacon)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.85, 0.3, 0.18)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var column := MeshInstance3D.new()
+	column.mesh = Fx.cylinder(0.35, 40.0)
+	column.material_override = mat
+	column.position.y = 20.0
+	column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beacon.add_child(column)
+	var ring := MeshInstance3D.new()
+	ring.name = "Ring"
+	ring.mesh = Fx.cylinder(1.0, 0.04)
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beacon.add_child(ring)
+
+
+## Shows a light beam on the current story objective and glowing pickups
+## for "collect" objectives.
+func _update_story_markers() -> void:
+	var s: Dictionary = director.state
+	beacon.visible = s.has("obj_pos")
+	if beacon.visible:
+		beacon.position = s["obj_pos"]
+		var r: float = s.get("obj_radius", 3.0)
+		beacon.get_node("Ring").scale = Vector3(r, 1, r)
+	var items: Array = s.get("items", [])
+	while item_markers.size() < items.size():
+		var marker := Node3D.new()
+		Fx.add_mesh(marker, Fx.box(Vector3(0.4, 0.4, 0.4)), Color(1.0, 0.75, 0.2), Vector3(0, 0.5, 0), true)
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.75, 0.2)
+		light.omni_range = 4.0
+		light.position.y = 1.0
+		marker.add_child(light)
+		add_child(marker)
+		item_markers.append(marker)
+	for i in item_markers.size():
+		var marker: Node3D = item_markers[i]
+		marker.visible = i < items.size()
+		if marker.visible:
+			marker.position = items[i] + Vector3(0, sin(time * 3.0 + i) * 0.1, 0)
+			marker.rotation.y = time * 1.5
 
 
 # ================================================================ messages from the host
@@ -249,7 +324,21 @@ func on_client_event(kind: String, value) -> void:
 	var me = get_player_node(multiplayer.get_unique_id())
 	match kind:
 		"announce":
-			hud.announce(str(value))
+			if value is Dictionary:
+				hud.announce(str(value["text"]), float(value["seconds"]))
+			else:
+				hud.announce(str(value))
+		"objective":
+			hud.announce("NEW OBJECTIVE\n%s" % value, 3.0)
+		"dialogue":
+			hud.queue_dialogue(value)
+		"xp":
+			Profile.add_xp(int(value["amount"]))
+			if str(value["weapon"]) != "":
+				Profile.add_gun_xp(value["weapon"], int(value["amount"]))
+			hud.show_xp(int(value["amount"]))
+		"chapter_done":
+			Profile.complete_chapter(int(value))
 		"hurt":
 			hud.flash_damage()
 		"hitmarker":
@@ -257,7 +346,7 @@ func on_client_event(kind: String, value) -> void:
 		"crate":
 			if me:
 				me.add_weapon(value)
-		"wave":
+		"refill":
 			if me:
 				me.refill_reserves()
 		"teleport":
@@ -267,10 +356,15 @@ func on_client_event(kind: String, value) -> void:
 			if me:
 				me.reset_loadout()
 		"game_over":
-			var reached := int(value)
-			if reached > _load_best():
-				_save_best(reached)
-				hud.set_best(reached)
+			Profile.record_wave(int(value))
+
+
+func _on_level_up(new_level: int) -> void:
+	hud.announce("LEVEL UP!  Level %d\n+1 skill point (spend it in the main menu)" % new_level, 4.0)
+
+
+func _on_gun_level_up(weapon: String, new_level: int) -> void:
+	hud.announce("%s reached level %d!" % [Weapons.DATA[weapon]["name"], new_level], 3.0)
 
 
 func on_fx_shot(shooter_id: int, origin: Vector3, ends: PackedVector3Array, kinds: PackedInt32Array) -> void:
@@ -285,35 +379,27 @@ func on_fx_shot(shooter_id: int, origin: Vector3, ends: PackedVector3Array, kind
 		Fx.impact(effects_root, ends[i], kinds[i])
 
 
-# ================================================================ saving the best wave
-
-func _load_best() -> int:
-	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
-		return 0
-	return int(cfg.get_value("records", "best_wave", 0))
-
-
-func _save_best(best_wave: int) -> void:
-	var cfg := ConfigFile.new()
-	cfg.load(SAVE_PATH)
-	cfg.set_value("records", "best_wave", best_wave)
-	cfg.save(SAVE_PATH)
-
-
 # ================================================================ command line (for testing)
 
 func _read_command_line() -> void:
-	var player_name := "Survivor"
 	var action := ""
 	var address := ""
+	var mode := "endless"
+	var chapter := 0
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--name="):
-			player_name = arg.get_slice("=", 1)
+			Profile.set_player_name(arg.get_slice("=", 1))
 		elif arg.begins_with("--quit-after="):
 			quit_after = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--screenshot="):
 			screenshot_path = arg.get_slice("=", 1)
+		elif arg.begins_with("--story="):
+			mode = "story"
+			chapter = arg.get_slice("=", 1).to_int() - 1
+		elif arg.begins_with("--menu-tab="):
+			menu.tabs.current_tab = arg.get_slice("=", 1).to_int()
+		elif arg == "--fast-story":
+			director.debug_fast_story = true
 		elif arg == "--bot":
 			bot = true
 		elif arg == "--host":
@@ -322,9 +408,9 @@ func _read_command_line() -> void:
 			action = "join"
 			address = arg.get_slice("=", 1)
 	if action == "host":
-		_on_host_pressed(player_name)
+		_on_host_pressed(mode, chapter)
 	elif action == "join":
-		_on_join_pressed(player_name, address)
+		_on_join_pressed(address)
 
 
 ## Test helper: aim at the nearest zombie and fire the pistol.
@@ -345,10 +431,13 @@ func _bot_shoot(delta: float) -> void:
 
 
 func _print_test_summary() -> void:
-	var ps: Dictionary = director.state.get("players", {})
-	print("[summary] peer=%d wave=%d zombies_left=%d players=%d zombie_nodes=%d player_nodes=%d" % [
-		multiplayer.get_unique_id(), director.state.get("wave", 0), director.state.get("zombies_left", 0),
-		ps.size(), zombies_root.get_child_count(), players_root.get_child_count()])
+	var s: Dictionary = director.state
+	var ps: Dictionary = s.get("players", {})
+	print("[summary] peer=%d mode=%s wave=%s chapter=%s objective='%s' zombie_nodes=%d player_nodes=%d" % [
+		multiplayer.get_unique_id(), s.get("mode", "?"), s.get("wave", "-"), s.get("chapter", "-"),
+		s.get("objective", ""), zombies_root.get_child_count(), players_root.get_child_count()])
 	for id in ps:
-		print("[summary]   %s: hp=%d points=%d kills=%d downed=%s" % [
-			ps[id]["name"], ps[id]["hp"], ps[id]["points"], ps[id]["kills"], ps[id]["downed"]])
+		print("[summary]   %s: hp=%d/%d points=%d kills=%d downed=%s" % [
+			ps[id]["name"], ps[id]["hp"], ps[id]["max_hp"], ps[id]["points"], ps[id]["kills"], ps[id]["downed"]])
+	print("[summary] profile: level=%d xp=%d skill_points=%d pistol_lv=%d story_done=%d" % [
+		Profile.level, Profile.xp, Profile.skill_points, Profile.gun_level("pistol"), Profile.story_done])

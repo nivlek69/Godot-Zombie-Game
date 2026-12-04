@@ -7,6 +7,7 @@ extends RefCounted
 ## so it doesn't need to be sent over the network.
 
 const Fx = preload("res://scripts/fx.gd")
+const Story = preload("res://scripts/story.gd")
 
 const CRATE_POS := Vector3(0, 0, 0)
 
@@ -54,7 +55,7 @@ const BLOCKS := [
 	[Vector3(6.2, 1.8, -5.1), Vector3(1.1, 1.1, 1.1), CRATE],
 	[Vector3(-6, 0.6, 6), Vector3(1.2, 1.2, 1.2), CRATE],
 	[Vector3(-7, 0.6, -5), Vector3(1.2, 1.2, 1.2), CRATE],
-	[Vector3(25, 0.6, 5), Vector3(1.2, 1.2, 1.2), CRATE],
+	[Vector3(25, 0.6, 3), Vector3(1.2, 1.2, 1.2), CRATE],
 	[Vector3(-4, 0.6, 26), Vector3(1.2, 1.2, 1.2), CRATE],
 	# Graveyard (west side)
 	[Vector3(-29, 0.5, 7), Vector3(0.7, 1, 0.2), STONE],
@@ -132,6 +133,28 @@ static func build(parent: Node3D) -> Dictionary:
 	for w in WINDOWS:
 		Fx.add_mesh(region, Fx.box(Vector3(1.2, 1.0, 1.2)), w[1], w[0], true)
 
+	# Story locations
+	var blinkers := []
+	var desk := solid_box(region, Story.RADIO + Vector3(0, 0.4, 0), Vector3(1.1, 0.8, 0.7), Color(0.3, 0.2, 0.12))
+	Fx.add_mesh(desk, Fx.box(Vector3(0.5, 0.3, 0.3)), Color(0.12, 0.12, 0.1), Vector3(0, 0.55, 0))
+	blinkers.append(Fx.add_mesh(desk, Fx.box(Vector3(0.12, 0.08, 0.02)), Color(0.3, 1.0, 0.4), Vector3(0.1, 0.58, -0.16), true))
+	var generator := solid_box(region, Story.GENERATOR + Vector3(0, 0.6, 0), Vector3(1.6, 1.2, 1.0), Color(0.35, 0.3, 0.12))
+	Fx.add_mesh(generator, Fx.cylinder(0.12, 0.5), Color(0.15, 0.15, 0.15), Vector3(0.5, 0.8, 0))
+	var tower := solid_box(region, Story.TOWER + Vector3(0, 6, 0), Vector3(0.6, 12, 0.6), Color(0.3, 0.3, 0.32))
+	Fx.add_mesh(tower, Fx.box(Vector3(2.4, 0.15, 0.15)), Color(0.3, 0.3, 0.32), Vector3(0, 4.5, 0))
+	Fx.add_mesh(tower, Fx.box(Vector3(0.15, 0.15, 2.4)), Color(0.3, 0.3, 0.32), Vector3(0, 3.0, 0))
+	blinkers.append(Fx.add_mesh(tower, Fx.sphere(0.25), Color(1.0, 0.1, 0.05), Vector3(0, 6.2, 0), true))
+	Fx.add_mesh(region, Fx.box(Vector3(1.6, 0.08, 1.6)), Color(0.25, 0.27, 0.25), Story.HATCH + Vector3(0, 0.04, 0))
+	Fx.add_mesh(region, Fx.box(Vector3(0.3, 4.6, 6)), Color(0.2, 0.22, 0.25), Vector3(34.2, 2.3, Story.GATE.z))
+	var gate_label := Label3D.new()
+	gate_label.text = "EAST GATE"
+	gate_label.font_size = 64
+	gate_label.pixel_size = 0.01
+	gate_label.modulate = Color(0.8, 0.8, 0.7)
+	gate_label.position = Vector3(34.0, 3.8, Story.GATE.z)
+	gate_label.rotation_degrees.y = -90
+	region.add_child(gate_label)
+
 	# Night sky, fog and moonlight
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -155,7 +178,7 @@ static func build(parent: Node3D) -> Dictionary:
 	moon.shadow_enabled = true
 	parent.add_child(moon)
 
-	return {"region": region, "lamps": lamps}
+	return {"region": region, "lamps": lamps, "blinkers": blinkers}
 
 
 static func solid_box(parent: Node, center: Vector3, size: Vector3, color: Color) -> StaticBody3D:
