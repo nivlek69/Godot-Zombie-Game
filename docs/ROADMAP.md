@@ -1,0 +1,60 @@
+# Roadmap
+
+The game: a **co-op online first-person shooter**. You and your friends hold out
+against endless, ever-harder waves of zombies in an abandoned town at night.
+It's built to be replayed: every run gets harder, rewards are random, and your
+best wave is saved so you have a score to beat.
+
+The work is split into milestones. Each one ends with a game you can play.
+
+## Milestone 1: playable co-op core ✅ (this is what's built now)
+
+- Host a game or join a friend's game by IP address (up to 8 players)
+- First-person movement: walk, sprint, jump, mouse look
+- 6 guns: Pistol, SMG, Shotgun, Assault Rifle, LMG, Hand Cannon
+  - magazines, reloading, recoil, headshots do double damage
+- 3 zombie types: Walker, Runner (fast, weak), Brute (slow, very tough)
+- Endless waves that get bigger, faster and tougher. Every 5th wave is a Brute wave
+- Points for hits and kills (more for headshots)
+- Mystery Crate in the middle of the map: spend points for a random gun
+- Get knocked down instead of dying. Teammates hold E to revive you
+- Ammo refills at the start of every wave
+- Scoreboard (Tab), best-wave record saved on your PC
+- Night-time town map with fog, flickering street lamps and a graveyard
+
+## Milestone 2: sound and feel
+
+- Gun sounds, zombie groans, footsteps, music that builds as waves rise
+- Proper 3D models and animations for guns, zombies and players
+- Blood and impact particles, screen shake, better muzzle flash
+- Settings menu: mouse sensitivity, volume, graphics quality, field of view
+
+## Milestone 3: more to do in a run
+
+- Wall-buy guns (fixed guns on walls with a price)
+- Doors and barricades that cost points to open, unlocking more of the map
+- Perk machines (e.g. faster reload, more health, quicker revive)
+- Gun upgrade station (spend lots of points to power up a gun)
+- Grenades and a melee attack
+- Power-ups dropped by zombies (double points, instant kill, max ammo, nuke)
+
+## Milestone 4: more enemies and surprises
+
+- New zombie types: Spitter (ranged acid), Exploder, Crawler, Screamer
+- Boss zombie every 10 waves
+- Random events mid-wave (lights go out, fog rolls in, a horde rushes)
+- Side objectives that give rewards (restore power, find radio parts)
+
+## Milestone 5: replayability
+
+- More maps, and a randomly generated map mode
+- Unlockable characters and gun skins earned by playing
+- Challenges ("reach wave 15 without the crate"), daily seed runs
+- Difficulty levels
+
+## Milestone 6: easy online play
+
+- Join friends without typing IPs or opening router ports
+  (Steam lobbies through GodotSteam, or a relay server)
+- Lobby screen with ready-up, kick, player list and chat
+- Export builds for Windows (and other platforms) to send to friends
