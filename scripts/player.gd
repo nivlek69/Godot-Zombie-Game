@@ -56,6 +56,11 @@ var rig := {}
 var walk_phase := 0.0
 var walk_amount := 0.0
 var body_last_pos := Vector3.ZERO
+var knife: Node3D
+var melee_left := 0.0
+var melee_cooldown := 0.0
+var grenade_cooldown := 0.0
+var shake := 0.0
 
 
 ## Called right after creation, on every computer, before the player
@@ -110,7 +115,16 @@ func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
 	muzzle_light.omni_range = 7.0
 	muzzle_light.light_energy = 0.0
 	muzzle.add_child(muzzle_light)
-
+	# Knife for melee (only shown while swinging)
+	knife = Node3D.new()
+	knife.visible = false
+	camera.add_child(knife)
+	Fx.add_mesh(knife, Fx.box(Vector3(0.03, 0.035, 0.12)), Color(0.12, 0.1, 0.08), Vector3(0, 0, 0.06))
+	Fx.add_mesh(knife, Fx.box(Vector3(0.008, 0.04, 0.2)), Color(0.75, 0.77, 0.8), Vector3(0, 0.005, -0.1))
+	Fx.add_mesh(knife, Fx.box(Vector3(0.06, 0.05, 0.012)), Color(0.2, 0.2, 0.2), Vector3(0, 0, 0.0))
+	Fx.add_mesh(knife, Fx.box(Vector3(0.07, 0.09, 0.08)), Color(0.87, 0.68, 0.53), Vector3(0, -0.02, 0.06))
+	for mi in knife.get_children():
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# What gets sent to everyone else
 	var sync := MultiplayerSynchronizer.new()
 	sync.name = "Sync"
@@ -186,6 +200,7 @@ func hud_info() -> Dictionary:
 		"reloading": reload_left > 0.0,
 		"slot": owned.find(current_weapon) + 1,
 		"slots": owned.size(),
+		"grenades": int(main.director.my_state().get("grenades", 0)) if main else 0,
 	}
 
 
@@ -232,6 +247,10 @@ func _unhandled_input(event) -> void:
 		return
 	elif event.is_action_pressed("reload"):
 		_start_reload()
+	elif event.is_action_pressed("grenade"):
+		_throw_grenade()
+	elif event.is_action_pressed("melee"):
+		_melee()
 	elif event.is_action_pressed("next_weapon"):
 		_cycle(1)
 	elif event.is_action_pressed("prev_weapon"):
@@ -257,11 +276,12 @@ func _physics_process(delta: float) -> void:
 	if not captured or dead:
 		input = Vector2.ZERO
 	var direction := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
-	var speed := WALK_SPEED * Profile.speed_mult()
+	var perk_speed := 1.15 if _has_perk("fast_feet") else 1.0
+	var speed := WALK_SPEED * Profile.speed_mult() * perk_speed
 	if downed:
 		speed = CRAWL_SPEED
 	elif Input.is_action_pressed("sprint") and input.y < 0:
-		speed = SPRINT_SPEED * Profile.speed_mult()
+		speed = SPRINT_SPEED * Profile.speed_mult() * perk_speed
 	var accel := 10.0 if is_on_floor() else 2.5
 	velocity.x = move_toward(velocity.x, direction.x * speed, accel * speed * delta)
 	velocity.z = move_toward(velocity.z, direction.z * speed, accel * speed * delta)
@@ -282,6 +302,8 @@ func _physics_process(delta: float) -> void:
 
 func _handle_gun(delta: float, downed: bool, dead: bool, captured: bool) -> void:
 	cooldown -= delta
+	melee_cooldown -= delta
+	grenade_cooldown -= delta
 	if reload_left > 0.0:
 		reload_left -= delta
 		if reload_left <= 0.0:
@@ -294,7 +316,7 @@ func _handle_gun(delta: float, downed: bool, dead: bool, captured: bool) -> void
 		wants_to_fire = Input.is_action_pressed("shoot")
 	else:
 		wants_to_fire = Input.is_action_just_pressed("shoot")
-	if not wants_to_fire or cooldown > 0.0 or reload_left > 0.0:
+	if not wants_to_fire or cooldown > 0.0 or reload_left > 0.0 or melee_left > 0.0:
 		return
 	var a = ammo[current_weapon]
 	if a["mag"] <= 0:
@@ -305,7 +327,9 @@ func _handle_gun(delta: float, downed: bool, dead: bool, captured: bool) -> void
 			_start_reload()
 		return
 	a["mag"] -= 1
-	cooldown = d["rate"]
+	cooldown = d["rate"] * (0.75 if _has_perk("rapid_fire") else 1.0)
+	if d["recoil"] > 0.05:
+		add_shake(0.35)
 	var origin := camera.global_position
 	var aim := -camera.global_transform.basis.z
 	main.director.request_shoot.rpc_id(1, origin, aim, current_weapon)
@@ -324,6 +348,8 @@ func _start_reload() -> void:
 	if reload_left > 0.0 or a["mag"] >= _mag_size(current_weapon) or a["reserve"] <= 0:
 		return
 	reload_left = d["reload"] * Profile.reload_mult() * Profile.gun_reload_mult(current_weapon)
+	if _has_perk("quick_hands"):
+		reload_left *= 0.5
 	Sound.play("reload", -8.0, 0.0)
 
 
@@ -347,6 +373,11 @@ func _process(delta: float) -> void:
 	gun_pivot.position = gun_pivot.position.lerp(GUN_BASE + bob, 12.0 * delta)
 	var gun_tilt := -0.9 if reload_left > 0.0 else 0.0
 	gun_pivot.rotation.x = lerpf(gun_pivot.rotation.x, gun_tilt, 10.0 * delta)
+	_animate_knife(delta)
+	# Screen shake (explosions, big guns)
+	shake = maxf(shake - delta * 2.5, 0.0)
+	camera.h_offset = randf_range(-1.0, 1.0) * shake * shake * 0.08
+	camera.v_offset = randf_range(-1.0, 1.0) * shake * shake * 0.08
 
 	_footsteps(delta)
 
@@ -488,3 +519,65 @@ func _reach(arm: Node3D, forearm: Node3D, target_global: Vector3, pole: Vector3)
 	var fore := (arm.position + dir * dist - elbow).normalized()
 	arm.basis = Basis(Quaternion(Vector3.DOWN, upper))
 	forearm.basis = arm.basis.inverse() * Basis(Quaternion(Vector3.DOWN, fore))
+
+# ---------------------------------------------------------------- grenades, knife, perks, ammo
+
+func _has_perk(id: String) -> bool:
+	return main != null and id in main.director.my_state().get("perks", [])
+
+
+func _can_act() -> bool:
+	var me: Dictionary = main.director.my_state()
+	return not me.get("downed", false) and not me.get("dead", false)
+
+
+func _throw_grenade() -> void:
+	if grenade_cooldown > 0.0 or not _can_act():
+		return
+	if int(main.director.my_state().get("grenades", 0)) <= 0:
+		Sound.play("dry_fire", -6.0)
+		return
+	grenade_cooldown = 0.8
+	cooldown = maxf(cooldown, 0.4)
+	gun_pivot.position.y -= 0.15
+	Sound.play("grenade_throw", -4.0)
+	main.director.request_grenade.rpc_id(1, camera.global_position, -camera.global_transform.basis.z)
+
+
+func _melee() -> void:
+	if melee_cooldown > 0.0 or not _can_act():
+		return
+	melee_cooldown = 0.6
+	melee_left = 0.3
+	reload_left = 0.0
+	Sound.play("knife_swing", -4.0)
+	main.director.request_melee.rpc_id(1, camera.global_position, -camera.global_transform.basis.z)
+
+
+## The knife sweeps across the screen while the gun ducks out of the way.
+func _animate_knife(delta: float) -> void:
+	melee_left = maxf(melee_left - delta, 0.0)
+	knife.visible = melee_left > 0.0
+	if knife.visible:
+		var t := 1.0 - melee_left / 0.3
+		knife.position = Vector3(lerpf(0.32, -0.2, t), lerpf(-0.12, -0.22, t), -0.42 + sin(t * PI) * -0.12)
+		knife.rotation = Vector3(-0.3, lerpf(0.9, -0.6, t), lerpf(-0.6, 0.4, t))
+		gun_pivot.position.y = lerpf(gun_pivot.position.y, GUN_BASE.y - 0.35, 20.0 * delta)
+
+
+func add_shake(amount: float) -> void:
+	if is_local:
+		shake = clampf(maxf(shake, amount), 0.0, 1.2)
+
+
+## Wall-buy ammo: full magazine and reserve for one gun.
+func refill_weapon(weapon: String) -> void:
+	if weapon in owned:
+		_fill_ammo(weapon)
+
+
+## Max Ammo power-up: every gun full.
+func max_ammo() -> void:
+	for w in owned:
+		_fill_ammo(w)
+	reload_left = 0.0

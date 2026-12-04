@@ -42,17 +42,14 @@ These are the things players notice in the first minute.
 - **Settings**: field of view, graphics quality (shadows, fog), and changing
   the controls.
 
-## 3. More to do in a run
+## 3. More to do in a run ✅ done
 
-These make each game play out differently, which is what keeps people coming back.
+Doors to two new areas, guns on pedestals, four perk machines, power-ups
+(Max Ammo, Double Points, Insta-Kill, Nuke), grenades, a knife, and watching
+a teammate when you're out. See "Spending points in a run" in the README.
 
-- **Power-ups dropped by zombies**: double points, max ammo, instant kill, nuke.
-- **Wall-buy guns and doors that cost points**, so the map opens up as you
-  play and the team has choices to argue about.
-- **Grenades and a melee attack** for when you're out of ammo.
-- **Perk machines** you buy during a game, alongside the permanent upgrades.
-- **A spectator camera** when you're dead, to watch your friends until the
-  next wave or checkpoint.
+Ideas to build on it later: a gun upgrade station (spend lots of points to
+power up a gun), barricades zombies break through, and more perks.
 
 ## 4. More enemies and story
 
@@ -88,6 +85,5 @@ These make each game play out differently, which is what keeps people coming bac
 
 1. Windows build, and play a real game with friends
 2. Hit feedback, aim down sights, gun animations
-3. Power-ups and grenades
-4. Smoother online movement (sooner if friends play from far away)
-5. New zombie types, then story chapter 4
+3. Smoother online movement (sooner if friends play from far away)
+4. New zombie types, then story chapter 4

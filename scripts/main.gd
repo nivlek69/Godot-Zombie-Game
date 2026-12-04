@@ -12,6 +12,7 @@ extends Node3D
 ##   --profile=NAME       use a separate save file (so tests don't touch your real one)
 ##   --menu-tab=N         open a main menu tab (0 Play, 1 Character, 2 Upgrades)
 ##   --bot                your player shoots the nearest zombie by itself
+##   --test-extras        (host) buys doors/guns/perks, uses power-ups, a grenade and the knife
 ##   --quit-after=SECONDS close the game automatically
 ##   --screenshot=FILE    save a picture of the screen just before quitting
 
@@ -23,10 +24,18 @@ const Hud = preload("res://scripts/hud.gd")
 const Menu = preload("res://scripts/menu.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Weapons = preload("res://scripts/weapons.gd")
+const Shop = preload("res://scripts/shop.gd")
 
 var world: NavigationRegion3D
 var lamps: Array = []
 var blinkers: Array = []
+var doors := {}
+var applied_doors := []
+var spinners: Array = []
+var powerup_markers: Array = []
+var spectate_cam: Camera3D
+var spectate_index := 0
+var test_extras := false
 var players_root: Node3D
 var zombies_root: Node3D
 var effects_root: Node3D
@@ -55,6 +64,11 @@ func _ready() -> void:
 	world = built["region"]
 	lamps = built["lamps"]
 	blinkers = built["blinkers"]
+	doors = built["doors"]
+	spinners = built["spinners"]
+	spectate_cam = Camera3D.new()
+	spectate_cam.fov = 75.0
+	add_child(spectate_cam)
 	players_root = _make_group_node("Players")
 	zombies_root = _make_group_node("Zombies")
 	effects_root = _make_group_node("Effects")
@@ -142,6 +156,8 @@ func _on_host_pressed(mode: String, chapter: int) -> void:
 	director.start_server(mode, chapter)
 	director.add_player(1, Profile.server_summary(Weapons.DATA.keys()))
 	_enter_game()
+	if test_extras:
+		get_tree().create_timer(9.0).timeout.connect(director.run_extras_test)
 	var ips := Network.local_addresses()
 	hud.announce("You're hosting!\nFriends join: %s" % (", ".join(ips) if not ips.is_empty() else "your IP"), 5.0)
 
@@ -203,6 +219,8 @@ func _set_menu_open(open: bool) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not in_game:
 		return
+	if event.is_action_pressed("shoot") and director.my_state().get("dead", false):
+		spectate_index += 1
 	if event.is_action_pressed("menu"):
 		_set_menu_open(not menu_open)
 	elif event.is_action_pressed("scoreboard"):
@@ -224,8 +242,11 @@ func _process(delta: float) -> void:
 		get_tree().quit()
 	_animate_props()
 	_update_story_markers()
+	_update_powerup_markers()
 	_update_music(delta)
 	if in_game:
+		_sync_doors()
+		_update_spectator(delta)
 		_update_hud()
 		if bot:
 			_bot_shoot(delta)
@@ -252,6 +273,8 @@ func _update_hud() -> void:
 				break
 		if prompt == "" and player.global_position.distance_to(WorldBuilder.CRATE_POS) <= director.CRATE_RANGE:
 			prompt = "Press [E]: Mystery Crate, random gun (%d points)" % director.CRATE_COST
+		if prompt == "":
+			prompt = _shop_prompt(player, me)
 	hud.update_game(director.state, me, gun, prompt)
 
 
@@ -284,6 +307,9 @@ func _animate_props() -> void:
 		light.light_energy = energy
 	for b in blinkers:
 		b.visible = fmod(time, 1.2) < 0.7
+	for g in spinners:
+		g.rotation.y = time * 1.2
+		g.position.y = 1.0 + sin(time * 2.0) * 0.05
 
 
 # ================================================================ story markers
@@ -384,6 +410,22 @@ func on_client_event(kind: String, value) -> void:
 				me.reset_loadout()
 		"game_over":
 			Profile.record_wave(int(value))
+		"give_weapon":
+			if me:
+				me.add_weapon(value)
+		"ammo":
+			if me:
+				me.refill_weapon(value)
+		"max_ammo":
+			if me:
+				me.max_ammo()
+		"sound3d":
+			Sound.play_at(str(value["name"]), value["pos"], 2.0, 0.0)
+		"nuke":
+			hud.flash_white()
+			Sound.play("explosion", 0.0, 0.0)
+			if me:
+				me.add_shake(1.0)
 
 
 func _on_level_up(new_level: int) -> void:
@@ -441,6 +483,8 @@ func _read_command_line() -> void:
 			director.debug_fast_story = true
 		elif arg == "--bot":
 			bot = true
+		elif arg == "--test-extras":
+			test_extras = true
 		elif arg == "--host":
 			action = "host"
 		elif arg.begins_with("--join="):
@@ -480,3 +524,181 @@ func _print_test_summary() -> void:
 			ps[id]["name"], ps[id]["hp"], ps[id]["max_hp"], ps[id]["points"], ps[id]["kills"], ps[id]["downed"]])
 	print("[summary] profile: level=%d xp=%d skill_points=%d pistol_lv=%d story_done=%d" % [
 		Profile.level, Profile.xp, Profile.skill_points, Profile.gun_level("pistol"), Profile.story_done])
+
+
+# ================================================================ shop, doors, power-ups
+
+## Opens/closes doors on this computer to match the host.
+func apply_doors(open_ids: Array) -> void:
+	applied_doors = open_ids.duplicate()
+	for id in doors:
+		var door: StaticBody3D = doors[id]
+		var open: bool = id in open_ids
+		door.visible = not open
+		door.collision_layer = 0 if open else 1
+		for c in door.get_children():
+			if c is CollisionShape3D:
+				c.disabled = open
+
+
+func _sync_doors() -> void:
+	var wanted: Array = director.state.get("doors", [])
+	if wanted != applied_doors:
+		apply_doors(wanted)
+
+
+func _shop_prompt(player, me: Dictionary) -> String:
+	var item := Shop.nearest(player.global_position, applied_doors)
+	if item.is_empty():
+		return ""
+	var d: Dictionary = item["data"]
+	match item["kind"]:
+		"door":
+			return "Press [E]: Open the %s (%d points)" % [d["name"], d["cost"]]
+		"wallbuy":
+			var gun_name: String = Weapons.DATA[d["weapon"]]["name"]
+			if d["weapon"] in player.owned:
+				return "Press [E]: Ammo for %s (%d points)" % [gun_name, d["ammo_cost"]]
+			return "Press [E]: Buy %s (%d points)" % [gun_name, d["cost"]]
+		"perk":
+			if d["id"] in me.get("perks", []):
+				return "You have %s" % d["name"]
+			return "Press [E]: %s perk, %s (%d points)" % [d["name"], d["info"], d["cost"]]
+	return ""
+
+
+func _update_powerup_markers() -> void:
+	var list: Array = director.state.get("powerups", [])
+	while powerup_markers.size() < list.size():
+		var marker := Node3D.new()
+		var shape := MeshInstance3D.new()
+		shape.name = "Shape"
+		shape.mesh = Fx.box(Vector3(0.45, 0.45, 0.45))
+		shape.position.y = 0.8
+		marker.add_child(shape)
+		var light := OmniLight3D.new()
+		light.name = "Light"
+		light.omni_range = 4.0
+		light.light_energy = 2.0
+		light.position.y = 1.0
+		marker.add_child(light)
+		var label := Label3D.new()
+		label.name = "Label"
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 40
+		label.outline_size = 10
+		label.pixel_size = 0.006
+		label.position.y = 1.45
+		marker.add_child(label)
+		add_child(marker)
+		powerup_markers.append(marker)
+	for i in powerup_markers.size():
+		var marker: Node3D = powerup_markers[i]
+		marker.visible = i < list.size()
+		if not marker.visible:
+			continue
+		var info: Dictionary = Shop.POWERUPS[list[i][0]]
+		var col: Color = info["color"]
+		var shape: MeshInstance3D = marker.get_node("Shape")
+		if marker.get_meta("kind", "") != list[i][0]:
+			marker.set_meta("kind", list[i][0])
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = col
+			mat.emission_enabled = true
+			mat.emission = col
+			mat.emission_energy_multiplier = 3.0
+			shape.material_override = mat
+			marker.get_node("Light").light_color = col
+			marker.get_node("Label").text = info["name"]
+			marker.get_node("Label").modulate = col
+		marker.position = list[i][1]
+		shape.rotation = Vector3(time * 1.3, time * 2.0, 0)
+		shape.position.y = 0.8 + sin(time * 3.0 + i) * 0.12
+
+
+# ================================================================ spectating
+
+## When you've bled out, watch a teammate who's still standing.
+func _update_spectator(delta: float) -> void:
+	var me: Dictionary = director.my_state()
+	var mine = get_player_node(multiplayer.get_unique_id())
+	var watch = null
+	if me.get("dead", false):
+		var alive := []
+		var ps: Dictionary = director.state.get("players", {})
+		for id in ps:
+			if id != multiplayer.get_unique_id() and not ps[id]["dead"]:
+				var node = get_player_node(id)
+				if node:
+					alive.append(node)
+		if not alive.is_empty():
+			watch = alive[spectate_index % alive.size()]
+	if watch == null:
+		hud.spectating = ""
+		if spectate_cam.current and mine:
+			mine.camera.current = true
+		return
+	hud.spectating = str(director.player_state(watch.peer_id).get("name", ""))
+	var behind: Vector3 = watch.global_transform.basis.z * 3.2 + Vector3(0, 2.3, 0)
+	var want: Vector3 = watch.global_position + behind
+	if not spectate_cam.current:
+		spectate_cam.global_position = want
+		spectate_cam.current = true
+	spectate_cam.global_position = spectate_cam.global_position.lerp(want, clampf(delta * 6.0, 0.0, 1.0))
+	spectate_cam.look_at(watch.global_position + Vector3(0, 1.5, 0))
+
+
+# ================================================================ grenades, explosions, knife
+
+func on_fx_grenade(thrower_id: int, path: PackedVector3Array, fuse: float) -> void:
+	if path.size() < 2:
+		return
+	var nade := Node3D.new()
+	Fx.add_mesh(nade, Fx.sphere(0.07), Color(0.2, 0.28, 0.15), Vector3.ZERO)
+	Fx.add_mesh(nade, Fx.box(Vector3(0.03, 0.05, 0.03)), Color(0.5, 0.5, 0.5), Vector3(0, 0.08, 0))
+	Fx.add_mesh(nade, Fx.sphere(0.015), Color(1.0, 0.2, 0.1), Vector3(0.03, 0.09, 0), true)
+	effects_root.add_child(nade)
+	nade.position = path[0]
+	if thrower_id != multiplayer.get_unique_id():
+		Sound.play_at("grenade_throw", path[0], -2.0)
+	var tw := create_tween()
+	tw.tween_method(func(t: float):
+		var f := t * (path.size() - 1)
+		var i := mini(int(f), path.size() - 2)
+		nade.position = path[i].lerp(path[i + 1], f - i)
+		nade.rotation.x = t * 20.0
+		, 0.0, 1.0, fuse)
+	tw.tween_callback(nade.queue_free)
+
+
+func on_fx_explosion(pos: Vector3) -> void:
+	Sound.play_at("explosion", pos, 8.0, 0.05)
+	var ball := Fx.add_mesh(effects_root, Fx.sphere(1.0), Color(1.0, 0.55, 0.15), pos, true)
+	ball.scale = Vector3.ONE * 0.3
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.6, 0.25)
+	light.light_energy = 12.0
+	light.omni_range = 14.0
+	light.position = pos + Vector3(0, 0.5, 0)
+	effects_root.add_child(light)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(ball, "scale", Vector3.ONE * 3.0, 0.35).set_ease(Tween.EASE_OUT)
+	tw.tween_property(ball, "transparency", 1.0, 0.45)
+	tw.tween_property(light, "light_energy", 0.0, 0.6)
+	tw.chain().tween_callback(ball.queue_free)
+	tw.chain().tween_callback(light.queue_free)
+	for i in 8:
+		Fx.impact(effects_root, pos + Vector3(randf_range(-1.5, 1.5), randf_range(0, 1), randf_range(-1.5, 1.5)), 0)
+	var me = get_player_node(multiplayer.get_unique_id())
+	if me:
+		var d: float = me.global_position.distance_to(pos)
+		me.add_shake(clampf(1.2 - d / 15.0, 0.0, 1.0))
+
+
+func on_fx_melee(attacker_id: int, hit: bool, pos: Vector3) -> void:
+	var attacker = get_player_node(attacker_id)
+	if attacker and attacker_id != multiplayer.get_unique_id():
+		Sound.play_at("knife_swing", attacker.global_position + Vector3(0, 1.4, 0), -4.0)
+	if hit:
+		Sound.play_at("knife_hit", pos, 0.0, 0.1)
+		Fx.impact(effects_root, pos, 1)

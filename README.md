@@ -44,7 +44,10 @@ Which address to use:
 | Mouse | Aim, left click to shoot |
 | R | Reload |
 | 1–6 / mouse wheel | Switch gun |
-| E | Use the Mystery Crate (950 points) / hold near a downed friend to revive |
+| E | Buy (crate, doors, guns on pedestals, perk machines) / hold near a downed friend to revive |
+| G | Throw a grenade |
+| V | Knife attack |
+| Left click (while out) | Switch which teammate you're watching |
 | Tab | Scoreboard |
 | Esc | Menu (frees the mouse) |
 
@@ -67,6 +70,40 @@ In both modes:
 - Spend points at the **Mystery Crate** in the middle of the map for a random gun.
 - At 0 health you're **down**, not dead. A friend can hold **E** next to you to revive you.
   After 30 seconds you bleed out and sit out until the next wave or objective.
+
+## Spending points in a run
+
+You earn points by hitting and killing zombies. Spend them on:
+
+- **Mystery Crate** (middle of town, 950): a random gun.
+- **Doors** in the north and south walls open new areas, each with
+  its own zombies, a gun and a perk machine:
+  - **Chapel Yard**, 1000
+  - **Clinic Lot**, 1250
+- **Guns on pedestals**: SMG (1000, in town), Assault Rifle (1500, Chapel Yard),
+  Shotgun (1200, Clinic Lot). Use one again to buy ammo for that gun at half price.
+- **Perk machines**: you keep a perk until you go down.
+
+  | Perk | Price | What it does | Where |
+  |---|---|---|---|
+  | Quick Hands | 2000 | Reload twice as fast | In town |
+  | Fast Feet | 1500 | Run 15% faster | In town |
+  | Rapid Fire | 2000 | Shoot 33% faster | Chapel Yard |
+  | Iron Hide | 2500 | +60% health | Clinic Lot |
+
+Also in a run:
+
+- **Power-ups** sometimes drop from zombies. Walk over one to grab it for
+  the whole team:
+  - **Max Ammo** fills every gun and gives grenades.
+  - **Double Points** and **Insta-Kill** last 30 seconds.
+  - **Nuke** kills every zombie (not bosses) and gives everyone 400 points.
+- **Grenades** (G): you get 2 at the start of each wave or objective, and can carry up to 4.
+- **Knife** (V): a strong close-up hit for when zombies get too near.
+- **Watching your team**: if you bleed out, you watch a teammate until you're
+  back. Click to switch who you're watching.
+
+Prices, places and power-up chances are in `scripts/shop.gd`.
 
 ## Levels, upgrades and customization
 
@@ -127,10 +164,11 @@ Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
 | `story.gd` | The story: chapters, objectives and radio lines |
 | `character_model.gd` | Builds a survivor from their chosen look (add new hats here) |
 | `network.gd` | Hosting/joining, and the controls (key bindings) |
-| `director.gd` | The host's game rules: story and endless modes, points, XP, health, reviving, crate, shots |
+| `director.gd` | The host's game rules: story and endless modes, points, XP, health, reviving, crate, shop, power-ups, grenades, knife, shots |
 | `player.gd` | A survivor: movement, camera, guns, ammo |
 | `zombie.gd` | A zombie: chasing, attacking, the zombie types |
 | `weapons.gd` | Stats for every gun (edit to rebalance) |
+| `shop.gd` | Doors, guns on pedestals, perk machines and power-ups: prices and places |
 | `world_builder.gd` | Builds the map |
 | `hud.gd` | On-screen info while playing, radio messages, in-game menu |
 | `fx.gd` | Simple shapes, bullet tracers and impacts |

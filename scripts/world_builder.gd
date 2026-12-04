@@ -8,6 +8,8 @@ extends RefCounted
 
 const Fx = preload("res://scripts/fx.gd")
 const Story = preload("res://scripts/story.gd")
+const Shop = preload("res://scripts/shop.gd")
+const Weapons = preload("res://scripts/weapons.gd")
 
 const CRATE_POS := Vector3(0, 0, 0)
 
@@ -31,8 +33,30 @@ const STONE := Color(0.38, 0.38, 0.4)
 ## [center, size, colour] for every solid block.
 const BLOCKS := [
 	# Outer walls
-	[Vector3(0, 2.5, -35), Vector3(71, 5, 1), WALL],
-	[Vector3(0, 2.5, 35), Vector3(71, 5, 1), WALL],
+	# (north and south walls have a gap in the middle for the doors in shop.gd)
+	[Vector3(-19, 2.5, -35), Vector3(33, 5, 1), WALL],
+	[Vector3(19, 2.5, -35), Vector3(33, 5, 1), WALL],
+	[Vector3(-19, 2.5, 35), Vector3(33, 5, 1), WALL],
+	[Vector3(19, 2.5, 35), Vector3(33, 5, 1), WALL],
+	# Chapel Yard (north, behind a door)
+	[Vector3(-12.5, 2.5, -44.5), Vector3(1, 5, 19), WALL],
+	[Vector3(12.5, 2.5, -44.5), Vector3(1, 5, 19), WALL],
+	[Vector3(0, 2.5, -54), Vector3(26, 5, 1), WALL],
+	[Vector3(-1, 3, -50), Vector3(8, 6, 6), Color(0.33, 0.31, 0.3)],
+	[Vector3(-1, 6.5, -50), Vector3(0.3, 1.6, 0.3), STONE],
+	[Vector3(-1, 6.8, -50), Vector3(1.0, 0.3, 0.3), STONE],
+	[Vector3(6, 0.5, -42), Vector3(0.7, 1, 0.2), STONE],
+	[Vector3(-5, 0.5, -43), Vector3(0.7, 1, 0.2), STONE],
+	[Vector3(3, 0.45, -44.5), Vector3(0.7, 0.9, 0.2), STONE],
+	# Clinic Lot (south, behind a door)
+	[Vector3(-12.5, 2.5, 44.5), Vector3(1, 5, 19), WALL],
+	[Vector3(12.5, 2.5, 44.5), Vector3(1, 5, 19), WALL],
+	[Vector3(0, 2.5, 54), Vector3(26, 5, 1), WALL],
+	[Vector3(1, 3, 50), Vector3(8, 6, 6), Color(0.6, 0.62, 0.6)],
+	[Vector3(1, 4, 46.9), Vector3(1.6, 0.4, 0.1), Color(0.7, 0.1, 0.1)],
+	[Vector3(1, 4, 46.85), Vector3(0.4, 1.6, 0.1), Color(0.7, 0.1, 0.1)],
+	[Vector3(-6, 0.8, 40), Vector3(2.2, 1.6, 5), Color(0.85, 0.85, 0.82)],
+	[Vector3(5, 0.6, 39), Vector3(1.2, 1.2, 1.2), CRATE],
 	[Vector3(-35, 2.5, 0), Vector3(1, 5, 71), WALL],
 	[Vector3(35, 2.5, 0), Vector3(1, 5, 71), WALL],
 	# Houses
@@ -68,6 +92,7 @@ const BLOCKS := [
 const LAMPS := [
 	Vector3(-8, 0, -8), Vector3(8, 0, -8), Vector3(-8, 0, 8), Vector3(8, 0, 8),
 	Vector3(0, 0, -26), Vector3(0, 0, 26), Vector3(-26, 0, 0), Vector3(26, 0, 0),
+	Vector3(5, 0, -40), Vector3(-5, 0, 40),
 ]
 
 ## Glowing windows: some houses still have a light on. Who's inside?
@@ -94,6 +119,8 @@ static func build(parent: Node3D) -> Dictionary:
 
 	# Ground
 	solid_box(region, Vector3(0, -0.5, 0), Vector3(80, 1, 80), Color(0.1, 0.1, 0.11))
+	solid_box(region, Vector3(0, -0.5, -46), Vector3(26, 1, 18), Color(0.11, 0.12, 0.1))
+	solid_box(region, Vector3(0, -0.5, 46), Vector3(26, 1, 18), Color(0.12, 0.11, 0.11))
 	for b in BLOCKS:
 		solid_box(region, b[0], b[1], b[2])
 
@@ -178,7 +205,68 @@ static func build(parent: Node3D) -> Dictionary:
 	moon.shadow_enabled = true
 	parent.add_child(moon)
 
-	return {"region": region, "lamps": lamps, "blinkers": blinkers}
+	var shop := _build_shop(region)
+	return {"region": region, "lamps": lamps, "blinkers": blinkers,
+		"doors": shop["doors"], "spinners": shop["spinners"]}
+
+
+## Doors, gun pedestals and perk machines (see shop.gd).
+static func _build_shop(region: Node3D) -> Dictionary:
+	var doors := {}
+	for d in Shop.DOORS:
+		var size: Vector3 = d["size"]
+		var door := solid_box(region, d["pos"] + Vector3(0, size.y / 2.0, 0), size, Color(0.3, 0.2, 0.12))
+		for i in 4:
+			Fx.add_mesh(door, Fx.box(Vector3(size.x, 0.15, size.z + 0.1)), Color(0.2, 0.2, 0.22), Vector3(0, -1.8 + i * 1.2, 0))
+		for side in [-1.0, 1.0]:
+			var label := _label("%s\n[E]  %d points" % [d["name"].to_upper(), d["cost"]], Color(1.0, 0.85, 0.5))
+			label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			label.position = Vector3(0, 0.6, side * (size.z / 2.0 + 0.06))
+			label.rotation.y = 0.0 if side > 0 else PI
+			door.add_child(label)
+		doors[d["id"]] = door
+
+	var spinners := []
+	for w in Shop.WALL_BUYS:
+		var stand := solid_box(region, w["pos"] + Vector3(0, 0.5, 0), Vector3(0.8, 1, 0.8), Color(0.2, 0.2, 0.22))
+		Fx.add_mesh(stand, Fx.box(Vector3(0.84, 0.06, 0.84)), Color(0.9, 0.8, 0.4), Vector3(0, 0.5, 0), true)
+		var gun: Node3D = load("res://assets/models/gun_%s.glb" % w["weapon"]).instantiate()
+		gun.position = Vector3(0, 1.0, 0)
+		stand.add_child(gun)
+		spinners.append(gun)
+		var gun_name: String = Weapons.DATA[w["weapon"]]["name"]
+		var label := _label("%s\n%d  (ammo %d)" % [gun_name.to_upper(), w["cost"], w["ammo_cost"]], Color(1.0, 0.9, 0.6))
+		label.position = Vector3(0, 1.55, 0)
+		stand.add_child(label)
+
+	for pk in Shop.PERKS:
+		var col: Color = pk["color"]
+		var machine := solid_box(region, pk["pos"] + Vector3(0, 1.1, 0), Vector3(1.1, 2.2, 0.8), col.darkened(0.6))
+		Fx.add_mesh(machine, Fx.box(Vector3(0.8, 0.9, 0.05)), col, Vector3(0, 0.35, -0.41), true)
+		Fx.add_mesh(machine, Fx.box(Vector3(0.8, 0.9, 0.05)), col, Vector3(0, 0.35, 0.41), true)
+		Fx.add_mesh(machine, Fx.box(Vector3(1.15, 0.12, 0.85)), Color(0.8, 0.8, 0.8), Vector3(0, 1.1, 0))
+		Fx.add_mesh(machine, Fx.box(Vector3(0.5, 0.15, 0.1)), Color(0.05, 0.05, 0.05), Vector3(0, -0.6, -0.41))
+		var glow := OmniLight3D.new()
+		glow.light_color = col
+		glow.light_energy = 1.2
+		glow.omni_range = 4.0
+		glow.position = Vector3(0, 0.5, 0)
+		machine.add_child(glow)
+		var label := _label("%s\n%s\n[E]  %d points" % [pk["name"].to_upper(), pk["info"], pk["cost"]], col.lightened(0.4))
+		label.position = Vector3(0, 1.6, 0)
+		machine.add_child(label)
+	return {"doors": doors, "spinners": spinners}
+
+
+static func _label(text: String, color: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.font_size = 36
+	l.outline_size = 10
+	l.pixel_size = 0.0042
+	l.modulate = color
+	return l
 
 
 static func solid_box(parent: Node, center: Vector3, size: Vector3, color: Color) -> StaticBody3D:

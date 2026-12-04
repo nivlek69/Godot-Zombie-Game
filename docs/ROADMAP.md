@@ -45,12 +45,13 @@ The work is split into milestones. Each one ends with a game you can play.
 
 ## Milestone 3: more to do in a run
 
-- Wall-buy guns (fixed guns on walls with a price)
-- Doors and barricades that cost points to open, unlocking more of the map
-- Perk machines (e.g. faster reload, more health, quicker revive)
+- ✅ Wall-buy guns (guns on pedestals with a price, ammo at half price)
+- ✅ Doors that cost points to open two new areas (Chapel Yard, Clinic Lot)
+- ✅ Perk machines: Quick Hands, Fast Feet, Rapid Fire, Iron Hide
 - Gun upgrade station (spend lots of points to power up a gun)
-- Grenades and a melee attack
-- Power-ups dropped by zombies (double points, instant kill, max ammo, nuke)
+- ✅ Grenades and a knife attack
+- ✅ Power-ups dropped by zombies (double points, insta-kill, max ammo, nuke)
+- ✅ Watch a teammate when you're out
 
 ## Milestone 4: more enemies and surprises
 

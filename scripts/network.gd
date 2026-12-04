@@ -85,6 +85,8 @@ func _setup_controls() -> void:
 	_key("sprint", KEY_SHIFT)
 	_key("reload", KEY_R)
 	_key("interact", KEY_E)
+	_key("grenade", KEY_G)
+	_key("melee", KEY_V)
 	_key("scoreboard", KEY_TAB)
 	_key("menu", KEY_ESCAPE)
 	var number_keys := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]

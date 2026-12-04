@@ -6,6 +6,8 @@ extends CanvasLayer
 signal resume_pressed
 signal leave_pressed
 
+const Shop = preload("res://scripts/shop.gd")
+
 const ACCENT := Color(0.75, 0.95, 0.4)
 const DANGER := Color(1.0, 0.35, 0.3)
 const SPEAKER_COLORS := {
@@ -41,6 +43,11 @@ var scoreboard_text: Label
 var radio_panel: PanelContainer
 var radio_speaker: Label
 var radio_text: Label
+var gear_label: Label
+var perks_label: Label
+var powerup_label: Label
+## Name of the teammate you're watching after bleeding out (empty if none).
+var spectating := ""
 
 var announce_left := 0.0
 var hitmarker_left := 0.0
@@ -62,6 +69,8 @@ func _process(delta: float) -> void:
 	hitmarker_left -= delta
 	hitmarker.visible = hitmarker_left > 0.0
 	damage_flash.color.a = maxf(damage_flash.color.a - delta * 1.2, 0.0)
+	if damage_flash.color.a <= 0.0:
+		damage_flash.color = Color(0.7, 0.0, 0.0, 0.0)
 	xp_left -= delta
 	xp_label.modulate.a = clampf(xp_left, 0.0, 1.0)
 	if xp_left <= 0.0:
@@ -114,6 +123,11 @@ func flash_damage() -> void:
 	damage_flash.color.a = 0.35
 
 
+## Big white flash (Nuke power-up).
+func flash_white() -> void:
+	damage_flash.color = Color(1.0, 0.95, 0.85, 0.8)
+
+
 func show_scoreboard(on: bool) -> void:
 	scoreboard.visible = on
 
@@ -151,10 +165,24 @@ func update_game(state: Dictionary, me: Dictionary, gun: Dictionary, prompt: Str
 		weapon_label.text = "%s  Lv %d   [%d/%d]" % [gun["weapon"], gun["level"], gun["slot"], gun["slots"]]
 		ammo_label.text = "RELOADING" if gun["reloading"] else "%d / %d" % [gun["mag"], gun["reserve"]]
 		ammo_label.modulate = DANGER if gun["mag"] == 0 else Color.WHITE
+		gear_label.text = "Grenades: %d [G]     Knife [V]" % int(me.get("grenades", 0))
 
+	var perk_names := []
+	for id in me.get("perks", []):
+		perk_names.append(Shop.perk(id).get("name", id))
+	perks_label.text = ("Perks: " + ", ".join(perk_names)) if not perk_names.is_empty() else ""
+
+	var active := []
+	if state.get("double_left", 0.0) > 0.0:
+		active.append("DOUBLE POINTS %d" % ceili(state["double_left"]))
+	if state.get("insta_left", 0.0) > 0.0:
+		active.append("INSTA-KILL %d" % ceili(state["insta_left"]))
+	powerup_label.text = "\n".join(active)
 	prompt_label.text = prompt
 	if me.get("dead", false):
-		down_label.text = "You're out!\nYou'll be back soon."
+		down_label.text = "You're out! You'll be back soon."
+		if spectating != "":
+			down_label.text += "\nWatching %s  (click to switch)" % spectating
 	elif me.get("downed", false):
 		var revive: float = me.get("revive", 0.0)
 		if revive > 0.0:
@@ -293,6 +321,18 @@ func _build_game_hud() -> void:
 	_strip(game, weapon_label, 1.0, -100, 32)
 	ammo_label = _make_label(40, HORIZONTAL_ALIGNMENT_RIGHT)
 	_strip(game, ammo_label, 1.0, -70, 54)
+
+	gear_label = _make_label(17, HORIZONTAL_ALIGNMENT_RIGHT)
+	gear_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.8))
+	_strip(game, gear_label, 1.0, -128, 26)
+
+	perks_label = _make_label(17, HORIZONTAL_ALIGNMENT_LEFT)
+	perks_label.add_theme_color_override("font_color", Color(1.0, 0.7, 0.4))
+	_strip(game, perks_label, 0.0, 16, 26)
+
+	powerup_label = _make_label(24, HORIZONTAL_ALIGNMENT_RIGHT)
+	powerup_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.2))
+	_strip(game, powerup_label, 0.0, 70, 70)
 
 	level_label = _make_label(18, HORIZONTAL_ALIGNMENT_LEFT)
 	level_label.add_theme_color_override("font_color", Color(0.5, 0.8, 1.0))

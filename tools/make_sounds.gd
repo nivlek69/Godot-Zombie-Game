@@ -339,6 +339,8 @@ func _init() -> void:
 	_make_ambience()
 	print("Making music...")
 	_make_music()
+	# Added later; made last so the sounds above come out exactly the same.
+	_make_extras()
 	print("Done in %.1f s." % ((Time.get_ticks_msec() - started) / 1000.0))
 	quit()
 
@@ -578,3 +580,59 @@ func _make_music() -> void:
 				high.append(n + 12)
 			mix(action, saw_chord(high, beat * 1.2, 2200.0, 0.01, 0.4), bar * 4 * beat, 0.3, true)
 	save("music_action", normalize(action, 0.8), true)
+
+
+## Grenades, knife, buying, power-ups, perks and doors.
+func _make_extras() -> void:
+	var boom := thump(2.2, 55.0, 2.5, 1.5)
+	mix(boom, noise_burst(1.8, 900.0, 3.5), 0.0, 1.2)
+	mix(boom, noise_burst(0.4, 3000.0, 12.0), 0.0, 0.6)
+	for k in 14:
+		mix(boom, noise_burst(rng.randf_range(0.03, 0.1), 1500.0, 50.0), rng.randf_range(0.15, 1.3), rng.randf_range(0.1, 0.4))
+	save("explosion", normalize(boom))
+
+	var toss := whoosh(0.35, 300.0, 1800.0)
+	mix(toss, click(0.02, 2500.0), 0.0, 0.4)
+	save("grenade_throw", toss)
+	save("grenade_bounce", clank(0.15, 1600.0, 35.0))
+
+	save("knife_swing", whoosh(0.25, 800.0, 4000.0))
+	var stab := noise_burst(0.18, 700.0, 30.0)
+	mix(stab, thump(0.15, 110.0, 30.0), 0.0, 0.8)
+	mix(stab, clank(0.08, 3000.0, 60.0), 0.0, 0.2)
+	save("knife_hit", stab)
+
+	var buy := bell(1046.0, 0.5, 8.0)
+	mix(buy, bell(1568.0, 0.5, 8.0), 0.08)
+	mix(buy, clank(0.1, 3500.0, 50.0), 0.0, 0.4)
+	save("buy", buy)
+
+	var deny := buf(0.3)
+	for i in deny.size():
+		var t := float(i) / RATE
+		deny[i] = (sin(TAU * 180.0 * t) + 0.5 * sin(TAU * 240.0 * t)) * exp(-t * 8.0) * 0.5
+	save("deny", deny)
+
+	var shimmer := buf(1.2)
+	for k in 10:
+		mix(shimmer, bell(midi(84 + [0, 4, 7, 11, 12][k % 5]), 0.5, 7.0), k * 0.07, 0.4)
+	save("powerup_spawn", shimmer)
+
+	var grab := buf(1.6)
+	var arp := [67, 72, 76, 79, 84]
+	for i in arp.size():
+		mix(grab, bell(midi(arp[i]), 0.9, 4.0), i * 0.06, 0.8)
+	mix(grab, soft_chord([55, 60, 64, 67], 1.2, 0.05), 0.0, 0.5)
+	save("powerup", grab)
+
+	var perk := buf(2.0)
+	for k in 12:
+		mix(perk, bell(rng.randf_range(400.0, 900.0), 0.15, 30.0), 0.1 + k * 0.06, 0.25)
+	mix(perk, soft_chord([60, 63, 67, 70], 1.4, 0.3), 0.5, 0.7)
+	save("perk", perk)
+
+	var door := rustle(1.0)
+	mix(door, clank(0.4, 700.0, 8.0), 0.0, 1.0)
+	mix(door, clank(0.3, 500.0, 10.0), 0.6, 0.8)
+	mix(door, thump(0.8, 50.0, 6.0, 0.5), 0.7, 0.9)
+	save("door_open", normalize(door))

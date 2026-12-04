@@ -12,6 +12,7 @@ extends Node
 const Weapons = preload("res://scripts/weapons.gd")
 const WorldBuilder = preload("res://scripts/world_builder.gd")
 const Story = preload("res://scripts/story.gd")
+const Shop = preload("res://scripts/shop.gd")
 
 const START_POINTS := 500
 const CRATE_COST := 950
@@ -24,6 +25,10 @@ const MAX_ZOMBIES_ALIVE := 24
 const BREAK_BETWEEN_WAVES := 10.0
 const FIRST_WAVE_DELAY := 6.0
 const GAME_OVER_TIME := 8.0
+const GRENADE_FUSE := 1.6
+const GRENADE_RADIUS := 6.0
+const KNIFE_DAMAGE := 150.0
+const KNIFE_RANGE := 2.4
 
 # XP rewards
 const XP_KILL := 10
@@ -65,6 +70,12 @@ var boss = null
 var step_elapsed := 0.0
 ## Testing only: finish every story objective after a few seconds.
 var debug_fast_story := false
+
+# shop, power-ups
+var open_doors := []
+var powerups := []          # [{"type", "pos", "left"}]
+var double_left := 0.0
+var insta_left := 0.0
 
 
 # ================================================================ reading state
@@ -124,7 +135,10 @@ func _new_player(info: Dictionary) -> Dictionary:
 		"name": player_name if player_name != "" else "Survivor",
 		"info": info,
 		"max_hp": max_hp,
+		"base_hp": max_hp,
 		"hp": max_hp,
+		"perks": [],
+		"grenades": Shop.GRENADES_PER_REFILL,
 		"points": START_POINTS + clampi(int(info.get("start_bonus", 0)), 0, 1000),
 		"kills": 0,
 		"downed": false, "dead": false, "bleed": 0.0, "revive": 0.0,
@@ -154,6 +168,7 @@ func _physics_process(delta: float) -> void:
 			_update_story(delta)
 		else:
 			_update_waves(delta)
+		_update_powerups(delta)
 	sync_timer -= delta
 	if sync_timer <= 0.0:
 		sync_timer = 0.1
@@ -176,7 +191,7 @@ func _update_players(delta: float) -> void:
 					p["downed"] = false
 					p["revive"] = 0.0
 					p["hp"] = p["max_hp"] * 0.5
-					players[reviver]["points"] += 100
+					_add_points(players[reviver], 100)
 					_give_xp(reviver, XP_REVIVE, "")
 					_event_all("announce", "%s revived %s" % [players[reviver]["name"], p["name"]])
 					_event_all("sound", "revive")
@@ -238,12 +253,14 @@ func _start_wave() -> void:
 	else:
 		_event_all("announce", "WAVE %d" % wave)
 	_event_all("refill", wave)
+	_refill_grenades()
 	_event_all("sound", "wave_start")
 	print("[host] Wave %d started: %d zombies." % [wave, to_spawn])
 
 
 func _restart_endless() -> void:
 	_clear_zombies()
+	_reset_extras()
 	wave = 0
 	to_spawn = 0
 	break_left = FIRST_WAVE_DELAY
@@ -320,6 +337,7 @@ func _setup_step() -> void:
 	step_elapsed = 0.0
 	_respawn_dead()
 	_event_all("refill", 0)
+	_refill_grenades()
 	if step["type"] == "boss":
 		var count := players.size()
 		boss = _spawn_zombie(step["boss"], Story.CHAPTERS[chapter]["difficulty"], step["pos"],
@@ -394,6 +412,7 @@ func _chapter_complete() -> void:
 ## After everyone goes down: same objective, everyone back on their feet.
 func _retry_checkpoint() -> void:
 	_clear_zombies()
+	powerups.clear()
 	var i := 0
 	for id in players:
 		var p = players[id]
@@ -410,6 +429,7 @@ func _retry_checkpoint() -> void:
 
 func _restart_story_from_start() -> void:
 	_clear_zombies()
+	_reset_extras()
 	var i := 0
 	for id in players:
 		players[id] = _new_player(players[id]["info"])
@@ -472,7 +492,10 @@ func _spawn_zombie(kind: String, difficulty: int, pos = null, hp_mult: float = 1
 ## A random spawn point that isn't right next to a survivor.
 func _pick_zombie_spawn() -> Vector3:
 	var options := []
-	for spot in WorldBuilder.ZOMBIE_SPAWNS:
+	var all_spots: Array = WorldBuilder.ZOMBIE_SPAWNS.duplicate()
+	for door_id in open_doors:
+		all_spots.append_array(Shop.door(door_id)["spawns"])
+	for spot in all_spots:
 		var far_enough := true
 		for id in players:
 			var node = main.get_player_node(id)
@@ -481,7 +504,7 @@ func _pick_zombie_spawn() -> Vector3:
 		if far_enough:
 			options.append(spot)
 	if options.is_empty():
-		options = WorldBuilder.ZOMBIE_SPAWNS.duplicate()
+		options = all_spots
 	var spot: Vector3 = options[rng.randi() % options.size()]
 	return spot + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
 
@@ -533,6 +556,10 @@ func damage_player(id: int, amount: float) -> void:
 		p["downed"] = true
 		p["bleed"] = BLEED_OUT_TIME
 		p["revive"] = 0.0
+		if not p["perks"].is_empty():
+			_event(id, "announce", "You lost your perks!")
+		p["perks"] = []
+		p["max_hp"] = p["base_hp"]
 		_event_all("announce", "%s is down!" % p["name"])
 		_check_game_over()
 
@@ -599,12 +626,17 @@ func _build_state() -> Dictionary:
 			"name": p["name"], "hp": p["hp"], "max_hp": p["max_hp"], "points": p["points"],
 			"kills": p["kills"], "downed": p["downed"], "dead": p["dead"],
 			"revive": p["revive"], "bleed": p["bleed"],
+			"perks": p["perks"].duplicate(), "grenades": p["grenades"],
 		}
 	var s := {
 		"mode": mode,
 		"game_over": game_over_left >= 0.0,
 		"zombies_left": _zombies_alive(),
 		"players": ps,
+		"doors": open_doors.duplicate(),
+		"powerups": powerups.map(func(pu): return [pu["type"], pu["pos"]]),
+		"double_left": double_left,
+		"insta_left": insta_left,
 	}
 	if mode == "endless":
 		s["wave"] = wave
@@ -688,13 +720,7 @@ func request_shoot(origin: Vector3, aim: Vector3, weapon: String) -> void:
 			if z != null and z.is_in_group("zombies") and not z.dead:
 				var headshot: bool = z.is_headshot(end)
 				var dmg := float(d["damage"]) * gun_mult * (2.0 if headshot else 1.0)
-				p["points"] += 10
-				kind = 1
-				if z.take_damage(dmg):
-					kind = 2
-					p["kills"] += 1
-					p["points"] += 90 if headshot else 50
-					_give_xp(id, XP_KILL + (XP_HEADSHOT_BONUS if headshot else 0), weapon)
+				kind = _hurt_zombie(id, z, dmg, headshot, weapon)
 		ends.append(end)
 		kinds.append(kind)
 		best_kind = maxi(best_kind, kind)
@@ -715,13 +741,21 @@ func set_interact(held: bool) -> void:
 	if not held or p["downed"] or p["dead"] or _downed_player_near(id):
 		return
 	var node = main.get_player_node(id)
-	if node == null or node.global_position.distance_to(WorldBuilder.CRATE_POS) > CRATE_RANGE:
+	if node == null:
+		return
+	if node.global_position.distance_to(WorldBuilder.CRATE_POS) > CRATE_RANGE:
+		var item := Shop.nearest(node.global_position, open_doors)
+		match item.get("kind", ""):
+			"door":
+				_buy_door(id, item["data"])
+			"wallbuy":
+				_buy_wall_gun(id, item["data"])
+			"perk":
+				_buy_perk(id, item["data"])
 		return
 	# Mystery Crate
-	if p["points"] < CRATE_COST:
-		_event(id, "announce", "Need %d points for the crate" % CRATE_COST)
+	if not _spend(id, CRATE_COST):
 		return
-	p["points"] -= CRATE_COST
 	var not_owned := []
 	for w in Weapons.CRATE_POOL:
 		if not w in p["weapons"]:
@@ -735,6 +769,302 @@ func set_interact(held: bool) -> void:
 	_event(id, "crate", pick)
 	_event_all("announce", "%s got the %s!" % [p["name"], Weapons.DATA[pick]["name"]])
 
+
+# ================================================================ points, damage, shop
+
+## Points go through here so Double Points works everywhere.
+func _add_points(p: Dictionary, amount: int) -> void:
+	p["points"] += amount * (2 if double_left > 0.0 else 1)
+
+
+## Takes points if the player has enough. Tells them if they don't.
+func _spend(id: int, cost: int) -> bool:
+	var p = players[id]
+	if p["points"] < cost:
+		_event(id, "announce", "Need %d points" % cost)
+		_event(id, "sound", "deny")
+		return false
+	p["points"] -= cost
+	return true
+
+
+## Every hit on a zombie (bullets, grenades, knife). Returns 1 for a hit,
+## 2 for a kill.
+func _hurt_zombie(id: int, z, dmg: float, headshot: bool, weapon: String) -> int:
+	var p = players[id]
+	if insta_left > 0.0 and z.title == "":
+		dmg = 1.0e9
+	_add_points(p, 10)
+	var where: Vector3 = z.global_position
+	if not z.take_damage(dmg):
+		return 1
+	p["kills"] += 1
+	_add_points(p, 90 if headshot else 50)
+	_give_xp(id, XP_KILL + (XP_HEADSHOT_BONUS if headshot else 0), weapon)
+	if z.title == "":
+		_maybe_drop_powerup(where)
+	return 2
+
+
+func _buy_door(id: int, d: Dictionary) -> void:
+	if d["id"] in open_doors or not _spend(id, d["cost"]):
+		return
+	open_doors.append(d["id"])
+	_apply_doors()
+	_event_all("announce", "%s opened the %s!" % [players[id]["name"], d["name"]])
+	_event_all("sound3d", {"name": "door_open", "pos": d["pos"] + Vector3(0, 2, 0)})
+	print("[host] Door opened: %s" % d["id"])
+
+
+## Shows/hides doors on the host and works out the new zombie paths.
+## (Other computers open their doors from the synced state.)
+func _apply_doors() -> void:
+	main.apply_doors(open_doors)
+	main.world.bake_navigation_mesh(true)
+
+
+func _buy_wall_gun(id: int, w: Dictionary) -> void:
+	var p = players[id]
+	var weapon: String = w["weapon"]
+	if not weapon in p["weapons"]:
+		if not _spend(id, w["cost"]):
+			return
+		p["weapons"].append(weapon)
+		_event(id, "give_weapon", weapon)
+	else:
+		if not _spend(id, w["ammo_cost"]):
+			return
+		_event(id, "ammo", weapon)
+	_event(id, "sound", "buy")
+
+
+func _buy_perk(id: int, pk: Dictionary) -> void:
+	var p = players[id]
+	if pk["id"] in p["perks"]:
+		_event(id, "announce", "You already have %s" % pk["name"])
+		return
+	if not _spend(id, pk["cost"]):
+		return
+	p["perks"].append(pk["id"])
+	if pk["id"] == "iron_hide":
+		p["max_hp"] = p["base_hp"] * 1.6
+		p["hp"] += p["base_hp"] * 0.6
+	_event(id, "sound", "perk")
+	_event(id, "announce", "%s!\n%s" % [pk["name"].to_upper(), pk["info"]])
+	print("[host] %s bought perk %s" % [p["name"], pk["id"]])
+
+
+func _refill_grenades() -> void:
+	for id in players:
+		var p = players[id]
+		p["grenades"] = maxi(p["grenades"], Shop.GRENADES_PER_REFILL)
+
+
+func _reset_extras() -> void:
+	powerups.clear()
+	double_left = 0.0
+	insta_left = 0.0
+	if not open_doors.is_empty():
+		open_doors.clear()
+		_apply_doors()
+
+
+# ================================================================ power-ups
+
+func _maybe_drop_powerup(pos: Vector3) -> void:
+	if powerups.size() >= 3 or rng.randf() > Shop.POWERUP_CHANCE:
+		return
+	var kinds: Array = Shop.POWERUPS.keys()
+	_drop_powerup(kinds[rng.randi() % kinds.size()], pos)
+
+
+func _drop_powerup(kind: String, pos: Vector3) -> void:
+	powerups.append({"type": kind, "pos": Vector3(pos.x, 0.0, pos.z), "left": Shop.POWERUP_LIFETIME})
+	_event_all("sound3d", {"name": "powerup_spawn", "pos": pos})
+
+
+func _update_powerups(delta: float) -> void:
+	double_left = maxf(double_left - delta, 0.0)
+	insta_left = maxf(insta_left - delta, 0.0)
+	for pu in powerups.duplicate():
+		pu["left"] -= delta
+		if pu["left"] <= 0.0:
+			powerups.erase(pu)
+			continue
+		for id in players:
+			var p = players[id]
+			var node = main.get_player_node(id)
+			if p["downed"] or p["dead"] or node == null:
+				continue
+			var offset: Vector3 = node.global_position - pu["pos"]
+			if Vector2(offset.x, offset.z).length() < 1.6:
+				powerups.erase(pu)
+				_apply_powerup(pu["type"], id)
+				break
+
+
+func _apply_powerup(kind: String, id: int) -> void:
+	var info: Dictionary = Shop.POWERUPS[kind]
+	_event_all("announce", "%s!" % info["name"], 2.5)
+	_event_all("sound", "powerup")
+	print("[host] Power-up %s picked up by %d" % [kind, id])
+	match kind:
+		"max_ammo":
+			_event_all("max_ammo", 0)
+			for pid in players:
+				players[pid]["grenades"] = mini(players[pid]["grenades"] + 2, Shop.MAX_GRENADES)
+		"double":
+			double_left = Shop.POWERUP_DURATION
+		"insta":
+			insta_left = Shop.POWERUP_DURATION
+		"nuke":
+			_event_all("nuke", 0)
+			for z in main.zombies_root.get_children():
+				if not z.dead and z.title == "":
+					z.take_damage(1.0e9)
+			for pid in players:
+				_add_points(players[pid], 400)
+
+
+# ================================================================ grenades and knife
+
+@rpc("any_peer", "call_local", "reliable")
+func request_grenade(origin: Vector3, aim: Vector3) -> void:
+	if not active:
+		return
+	var id := _sender()
+	if not players.has(id):
+		return
+	var p = players[id]
+	var thrower = main.get_player_node(id)
+	if p["dead"] or p["downed"] or p["grenades"] <= 0 or thrower == null:
+		return
+	if origin.distance_to(thrower.global_position) > 4.0:
+		origin = thrower.global_position + Vector3(0, 1.6, 0)
+	p["grenades"] -= 1
+	# Work out the whole flight now (bounces included), then show it to everyone.
+	var space: PhysicsDirectSpaceState3D = main.get_world_3d().direct_space_state
+	var pos := origin + aim.normalized() * 0.4
+	var vel := aim.normalized() * 15.0 + Vector3(0, 3.0, 0)
+	var path := PackedVector3Array([pos])
+	var dt := 1.0 / 30.0
+	for i in int(GRENADE_FUSE / dt):
+		vel.y -= 16.0 * dt
+		var next := pos + vel * dt
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(pos, next, 1))
+		if not hit.is_empty():
+			var normal: Vector3 = hit["normal"]
+			pos = hit["position"] + normal * 0.08
+			vel = vel.bounce(normal) * 0.4
+			if vel.length() < 0.5:
+				vel = Vector3.ZERO
+		else:
+			pos = next
+		path.append(pos)
+	fx_grenade.rpc(id, path)
+	get_tree().create_timer(GRENADE_FUSE).timeout.connect(_explode.bind(id, pos))
+
+
+func _explode(id: int, pos: Vector3) -> void:
+	if not active:
+		return
+	fx_explosion.rpc(pos)
+	var difficulty := wave if mode == "endless" else int(Story.CHAPTERS[chapter]["difficulty"])
+	var base := 250.0 + 60.0 * difficulty
+	var best := 0
+	for z in main.zombies_root.get_children():
+		if z.dead:
+			continue
+		var d: float = (z.global_position + Vector3(0, 0.9 * z.size, 0)).distance_to(pos)
+		if d > GRENADE_RADIUS:
+			continue
+		var dmg := base * (1.0 - 0.7 * d / GRENADE_RADIUS)
+		if players.has(id):
+			best = maxi(best, _hurt_zombie(id, z, dmg, false, ""))
+		else:
+			z.take_damage(dmg)
+	if best > 0 and players.has(id):
+		_event(id, "hitmarker", best)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_melee(origin: Vector3, aim: Vector3) -> void:
+	if not active:
+		return
+	var id := _sender()
+	if not players.has(id):
+		return
+	var p = players[id]
+	var node = main.get_player_node(id)
+	if p["dead"] or p["downed"] or node == null:
+		return
+	var flat_aim := Vector3(aim.x, 0, aim.z).normalized()
+	var target = null
+	var target_dist := INF
+	for z in main.zombies_root.get_children():
+		if z.dead:
+			continue
+		var to: Vector3 = z.global_position - node.global_position
+		to.y = 0.0
+		var dist := to.length()
+		if dist > KNIFE_RANGE + 0.35 * z.size or dist >= target_dist:
+			continue
+		if dist > 0.3 and flat_aim.dot(to.normalized()) < 0.35:
+			continue
+		target = z
+		target_dist = dist
+	var hit_pos := Vector3.ZERO
+	if target != null:
+		hit_pos = target.global_position + Vector3(0, 1.2 * target.size, 0)
+		var kind := _hurt_zombie(id, target, KNIFE_DAMAGE, false, "")
+		if kind == 2:
+			_add_points(p, 80)
+		_event(id, "hitmarker", kind)
+	fx_melee.rpc(id, target != null, hit_pos)
+
+
+# ================================================================ test helper
+
+## Testing only (--test-extras): buys everything with free points and uses
+## every new feature, printing what happened.
+func run_extras_test() -> void:
+	var id := multiplayer.get_unique_id()
+	if not players.has(id):
+		return
+	var p = players[id]
+	var me = main.get_player_node(id)
+	p["points"] = 50000
+	var stops := [
+		["door chapel", Vector3(0, 0.1, -33.2)],
+		["rifle", Vector3(8, 0.1, -46.4)],
+		["perk rapid_fire", Vector3(-9, 0.1, -40.6)],
+		["door clinic", Vector3(0, 0.1, 33.2)],
+		["perk iron_hide", Vector3(9, 0.1, 40.6)],
+		["smg", Vector3(-10, 0.1, -0.5)],
+		["smg ammo", Vector3(-10, 0.1, -0.5)],
+	]
+	for stop in stops:
+		me.teleport(stop[1])
+		await get_tree().create_timer(0.3).timeout
+		set_interact(true)
+		set_interact(false)
+		await get_tree().create_timer(0.2).timeout
+		print("[test] %s -> points=%d doors=%s weapons=%s perks=%s max_hp=%d" % [
+			stop[0], p["points"], open_doors, p["weapons"], p["perks"], p["max_hp"]])
+	for kind in ["double", "insta", "max_ammo"]:
+		_drop_powerup(kind, me.global_position)
+		await get_tree().create_timer(0.3).timeout
+	print("[test] powerups -> double=%.1f insta=%.1f grenades=%d left_on_ground=%d" % [
+		double_left, insta_left, p["grenades"], powerups.size()])
+	var before := _zombies_alive()
+	_apply_powerup("nuke", id)
+	print("[test] nuke -> zombies %d -> %d" % [before, _zombies_alive()])
+	var aim: Vector3 = -me.global_transform.basis.z
+	request_grenade(me.global_position + Vector3(0, 1.6, 0), aim)
+	print("[test] grenade thrown -> grenades left %d" % p["grenades"])
+	request_melee(me.global_position + Vector3(0, 1.6, 0), aim)
+	await get_tree().create_timer(2.0).timeout
+	print("[test] extras done, kills=%d points=%d" % [p["kills"], p["points"]])
 
 # ================================================================ messages from the host
 
@@ -751,3 +1081,18 @@ func client_event(kind: String, value) -> void:
 @rpc("authority", "call_local", "unreliable")
 func fx_shot(shooter_id: int, weapon: String, origin: Vector3, ends: PackedVector3Array, kinds: PackedInt32Array) -> void:
 	main.on_fx_shot(shooter_id, weapon, origin, ends, kinds)
+
+
+@rpc("authority", "call_local", "reliable")
+func fx_grenade(thrower_id: int, path: PackedVector3Array) -> void:
+	main.on_fx_grenade(thrower_id, path, GRENADE_FUSE)
+
+
+@rpc("authority", "call_local", "reliable")
+func fx_explosion(pos: Vector3) -> void:
+	main.on_fx_explosion(pos)
+
+
+@rpc("authority", "call_local", "unreliable")
+func fx_melee(attacker_id: int, hit: bool, pos: Vector3) -> void:
+	main.on_fx_melee(attacker_id, hit, pos)
