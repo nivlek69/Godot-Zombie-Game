@@ -26,6 +26,11 @@ var speed := 2.4
 var damage := 20.0
 var size := 1.0
 var dead := false
+## Goes up by one every attack; synced so everyone hears the swipe.
+var attack_count := 0
+var seen_attacks := 0
+var groan_timer := 0.0
+var swing := 0.0
 
 var agent: NavigationAgent3D
 var visual: Node3D
@@ -101,13 +106,25 @@ func setup(data: Dictionary) -> void:
 	var sync := MultiplayerSynchronizer.new()
 	sync.name = "Sync"
 	var config := SceneReplicationConfig.new()
-	for path in [".:position", ".:rotation"]:
+	for path in [".:position", ".:rotation", ".:attack_count"]:
 		var np := NodePath(path)
 		config.add_property(np)
 		config.property_set_spawn(np, true)
-		config.property_set_replication_mode(np, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
+		if path == ".:attack_count":
+			config.property_set_replication_mode(np, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+		else:
+			config.property_set_replication_mode(np, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	sync.replication_config = config
 	add_child(sync)
+
+
+func _ready() -> void:
+	groan_timer = randf_range(1.5, 5.0)
+	seen_attacks = attack_count
+	if title != "":
+		Sound.play_at("boss_roar", global_position, 6.0, 0.0)
+	else:
+		Sound.play_at("zombie_rise", global_position, -6.0)
 
 
 func is_headshot(hit_position: Vector3) -> bool:
@@ -132,7 +149,16 @@ func _process(delta: float) -> void:
 	# Climb up out of the ground when spawned.
 	visual.position.y = lerpf(-1.9 * size, 0.0, clampf(age / RISE_TIME, 0.0, 1.0))
 	anim_time += delta * speed * 1.6
-	arms.rotation.x = sin(anim_time) * 0.18
+	swing = maxf(swing - delta * 4.0, 0.0)
+	arms.rotation.x = sin(anim_time) * 0.18 + sin(swing * PI) * 0.9
+	if attack_count != seen_attacks:
+		seen_attacks = attack_count
+		swing = 1.0
+		Sound.play_at("zombie_attack", global_position + Vector3(0, 1.2, 0), -2.0)
+	groan_timer -= delta
+	if groan_timer <= 0.0 and age > RISE_TIME:
+		groan_timer = randf_range(3.0, 8.0)
+		_groan()
 	visual.rotation.z = sin(anim_time * 0.5) * 0.08
 	visual.rotation.x = 0.12
 
@@ -185,4 +211,18 @@ func _physics_process(delta: float) -> void:
 
 	if dist <= reach and absf(to_target.y) < 1.8 and attack_cooldown <= 0.0:
 		attack_cooldown = 1.1
+		attack_count += 1
 		main.director.damage_player(target.peer_id, damage)
+
+
+func _groan() -> void:
+	var pos := global_position + Vector3(0, 1.5 * size, 0)
+	match ztype:
+		"runner":
+			Sound.play_at("screech", pos, -6.0, 0.12)
+		"brute":
+			Sound.play_at("roar", pos, -2.0, 0.08, 0.9)
+		"butcher", "patient_zero":
+			Sound.play_at("boss_roar", pos, 2.0, 0.05)
+		_:
+			Sound.play_at("groan_%d" % randi_range(1, 3), pos, -4.0, 0.15)

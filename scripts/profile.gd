@@ -44,6 +44,8 @@ var gun_xp := {}            # weapon id -> XP
 var gun_skin := {}          # weapon id -> index into GUN_SKINS
 var story_done := 0         # how many story chapters are finished
 var best_wave := 0
+## music / sfx: volume 0..1, mouse: sensitivity multiplier
+var settings := {"music": 0.6, "sfx": 0.9, "mouse": 1.0}
 
 var _dirty := false
 var _save_timer := 0.0
@@ -86,6 +88,9 @@ func load_profile() -> void:
 	gun_skin = cfg.get_value("profile", "gun_skin", {})
 	story_done = cfg.get_value("profile", "story_done", 0)
 	best_wave = cfg.get_value("profile", "best_wave", 0)
+	var saved_settings: Dictionary = cfg.get_value("profile", "settings", {})
+	for key in saved_settings:
+		settings[key] = saved_settings[key]
 
 
 func save_profile() -> void:
@@ -100,6 +105,7 @@ func save_profile() -> void:
 	cfg.set_value("profile", "gun_skin", gun_skin)
 	cfg.set_value("profile", "story_done", story_done)
 	cfg.set_value("profile", "best_wave", best_wave)
+	cfg.set_value("profile", "settings", settings)
 	cfg.save(save_path)
 	_dirty = false
 
@@ -233,6 +239,14 @@ func set_look(part: String, value) -> void:
 	appearance[part] = value
 	save_profile()
 	changed.emit()
+
+
+func set_setting(key: String, value: float) -> void:
+	settings[key] = value
+	# Saved shortly; no "changed" signal so sliders aren't rebuilt mid-drag.
+	if not _dirty:
+		_save_timer = 1.0
+	_dirty = true
 
 
 func set_player_name(new_name: String) -> void:

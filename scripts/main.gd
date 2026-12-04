@@ -47,6 +47,7 @@ var bot := false
 var bot_timer := 0.0
 var screenshot_path := ""
 var time := 0.0
+var heartbeat_timer := 0.0
 
 
 func _ready() -> void:
@@ -223,6 +224,7 @@ func _process(delta: float) -> void:
 		get_tree().quit()
 	_animate_props()
 	_update_story_markers()
+	_update_music(delta)
 	if in_game:
 		_update_hud()
 		if bot:
@@ -251,6 +253,25 @@ func _update_hud() -> void:
 		if prompt == "" and player.global_position.distance_to(WorldBuilder.CRATE_POS) <= director.CRATE_RANGE:
 			prompt = "Press [E]: Mystery Crate, random gun (%d points)" % director.CRATE_COST
 	hud.update_game(director.state, me, gun, prompt)
+
+
+## Music gets intense while zombies are around, and a heartbeat plays while you're down.
+func _update_music(delta: float) -> void:
+	if not in_game:
+		Sound.set_intensity(0.0)
+		return
+	var s: Dictionary = director.state
+	var level := clampf(float(s.get("zombies_left", 0)) / 8.0, 0.0, 1.0)
+	if s.get("break_left", 0.0) > 0.0 or s.get("game_over", false):
+		level = 0.0
+	if s.has("boss"):
+		level = 1.0
+	Sound.set_intensity(level)
+	var me: Dictionary = director.my_state()
+	heartbeat_timer -= delta
+	if me.get("downed", false) and heartbeat_timer <= 0.0:
+		heartbeat_timer = 0.9
+		Sound.play("heartbeat", -2.0, 0.0)
 
 
 func _animate_props() -> void:
@@ -330,6 +351,9 @@ func on_client_event(kind: String, value) -> void:
 				hud.announce(str(value))
 		"objective":
 			hud.announce("NEW OBJECTIVE\n%s" % value, 3.0)
+			Sound.play("objective", -4.0, 0.0)
+		"sound":
+			Sound.play(str(value), -2.0, 0.0)
 		"dialogue":
 			hud.queue_dialogue(value)
 		"xp":
@@ -341,9 +365,12 @@ func on_client_event(kind: String, value) -> void:
 			Profile.complete_chapter(int(value))
 		"hurt":
 			hud.flash_damage()
+			Sound.play("hurt", -3.0)
 		"hitmarker":
 			hud.show_hitmarker(value == 2)
+			Sound.play("killmarker" if value == 2 else "hitmarker", -10.0)
 		"crate":
+			Sound.play("crate", -2.0, 0.0)
 			if me:
 				me.add_weapon(value)
 		"refill":
@@ -360,20 +387,32 @@ func on_client_event(kind: String, value) -> void:
 
 
 func _on_level_up(new_level: int) -> void:
+	Sound.play("levelup", -2.0, 0.0)
 	hud.announce("LEVEL UP!  Level %d\n+1 skill point (spend it in the main menu)" % new_level, 4.0)
 
 
 func _on_gun_level_up(weapon: String, new_level: int) -> void:
+	Sound.play("pickup", -4.0, 0.0)
 	hud.announce("%s reached level %d!" % [Weapons.DATA[weapon]["name"], new_level], 3.0)
 
 
-func on_fx_shot(shooter_id: int, origin: Vector3, ends: PackedVector3Array, kinds: PackedInt32Array) -> void:
+func on_fx_shot(shooter_id: int, weapon: String, origin: Vector3, ends: PackedVector3Array, kinds: PackedInt32Array) -> void:
 	var from := origin + Vector3(0, -0.15, 0)
 	var shooter = get_player_node(shooter_id)
 	if shooter:
 		from = shooter.muzzle_position()
 		if shooter_id != multiplayer.get_unique_id():
 			shooter.flash()
+			Sound.play_at("shot_" + weapon, from, 2.0, 0.04)
+	var played_impact := false
+	for i in ends.size():
+		if kinds[i] == 2:
+			Sound.play_at("zombie_die", ends[i], -2.0, 0.1)
+		elif kinds[i] == 1 and not played_impact:
+			Sound.play_at("hit_flesh", ends[i], -6.0, 0.1)
+			played_impact = true
+		elif i == 0:
+			Sound.play_at("hit_wall", ends[i], -14.0, 0.2)
 	for i in ends.size():
 		Fx.tracer(effects_root, from, ends[i])
 		Fx.impact(effects_root, ends[i], kinds[i])

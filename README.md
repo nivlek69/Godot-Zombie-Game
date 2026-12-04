@@ -83,6 +83,18 @@ Your progress is saved on your own PC and comes with you into anyone's game.
 - **Character tab:** choose your shirt, pants and skin colour, a hat, face gear
   and a backpack. More gear unlocks as you level up. Other players see your look.
 
+## Sound and music
+
+Every sound effect and both music tracks are made from scratch by
+`tools/make_sounds.gd` (no recordings), and saved as `.wav` files in `audio/`.
+
+- The music has a calm, eerie layer and a drums-and-bass action layer that fades in
+  when zombies are attacking (and goes all-out for bosses).
+- To **change** a sound, edit `tools/make_sounds.gd` and run:
+  `C:\Godot\Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tools/make_sounds.gd`
+- To **replace** a sound with your own, put a `.wav` with the same name in `audio/`.
+- Volume and mouse sensitivity are on the **Settings** tab.
+
 ## How the code is organised
 
 Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
@@ -90,7 +102,7 @@ Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
 | File | What it does |
 | --- | --- |
 | `main.gd` | Starts everything and connects the menu, HUD and network |
-| `menu.gd` | Main menu: Play, Character and Upgrades tabs |
+| `menu.gd` | Main menu: Play, Character, Upgrades and Settings tabs |
 | `profile.gd` | Your saved progress: level, XP, upgrades, gun levels, look |
 | `story.gd` | The story: chapters, objectives and radio lines |
 | `character_model.gd` | Builds a survivor from their chosen look (add new hats here) |
@@ -102,6 +114,8 @@ Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
 | `world_builder.gd` | Builds the map |
 | `hud.gd` | On-screen info while playing, radio messages, in-game menu |
 | `fx.gd` | Simple shapes, bullet tracers and impacts |
+| `sound.gd` | Plays sound effects and the layered music |
+| `tools/make_sounds.gd` | Generates every sound and music track into `audio/` |
 
 The host's computer is in charge of zombies, health and points. Each player's
 own computer moves their survivor and sends shots to the host, which works out

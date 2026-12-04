@@ -67,6 +67,7 @@ func _ready() -> void:
 	_build_play_tab()
 	_build_character_tab()
 	_build_upgrades_tab()
+	_build_settings_tab()
 	tabs.tab_changed.connect(func(_i): refresh())
 
 	Profile.changed.connect(refresh)
@@ -357,6 +358,39 @@ func _rebuild_upgrades() -> void:
 		guns_box.add_child(row)
 
 
+# ================================================================ Settings tab
+
+func _build_settings_tab() -> void:
+	var box := _tab_page("Settings")
+	box.add_child(_slider_row("Music volume", "music", 0.0, 1.0))
+	box.add_child(_slider_row("Sound effects volume", "sfx", 0.0, 1.0))
+	box.add_child(_slider_row("Mouse sensitivity", "mouse", 0.3, 2.5))
+	var note := _label("Settings save automatically.", 15, HORIZONTAL_ALIGNMENT_LEFT)
+	note.modulate = Color(1, 1, 1, 0.6)
+	box.add_child(note)
+
+
+func _slider_row(title: String, key: String, low: float, high: float) -> VBoxContainer:
+	var row := VBoxContainer.new()
+	var label := _label("", 18, HORIZONTAL_ALIGNMENT_LEFT)
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = low
+	slider.max_value = high
+	slider.step = 0.05
+	slider.value = float(Profile.settings.get(key, 1.0))
+	slider.custom_minimum_size = Vector2(0, 28)
+	var show_value := func(v: float) -> void:
+		label.text = "%s:  %d%%" % [title, int(round(v * 100.0))]
+	show_value.call(slider.value)
+	slider.value_changed.connect(func(v: float) -> void:
+		show_value.call(v)
+		Profile.set_setting(key, v)
+		Sound.apply_settings())
+	row.add_child(slider)
+	return row
+
+
 # ================================================================ helpers
 
 func _tab_page(page_name: String) -> VBoxContainer:
@@ -379,6 +413,7 @@ func _button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 40)
+	b.pressed.connect(func(): Sound.play("ui_click", -8.0, 0.0))
 	return b
 
 

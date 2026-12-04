@@ -39,6 +39,8 @@ var reload_left := 0.0
 var flash_left := 0.0
 var bob_time := 0.0
 var shown_weapon := ""
+var last_position := Vector3.ZERO
+var step_distance := 0.0
 
 
 ## Called right after creation, on every computer, before the player
@@ -187,6 +189,7 @@ func _switch(weapon: String) -> void:
 	current_weapon = weapon
 	reload_left = 0.0
 	cooldown = 0.3
+	Sound.play("switch", -8.0)
 
 
 func _cycle(step: int) -> void:
@@ -201,8 +204,9 @@ func _unhandled_input(event) -> void:
 		return
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and captured:
-		rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
-		head.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
+		var sens: float = MOUSE_SENSITIVITY * float(Profile.settings.get("mouse", 1.0))
+		rotate_y(-event.relative.x * sens)
+		head.rotate_x(-event.relative.y * sens)
 		head.rotation.x = clampf(head.rotation.x, -1.5, 1.5)
 	elif event.is_action_pressed("interact"):
 		main.director.set_interact.rpc_id(1, true)
@@ -278,13 +282,18 @@ func _handle_gun(delta: float, downed: bool, dead: bool, captured: bool) -> void
 		return
 	var a = ammo[current_weapon]
 	if a["mag"] <= 0:
-		_start_reload()
+		if a["reserve"] <= 0:
+			if Input.is_action_just_pressed("shoot"):
+				Sound.play("dry_fire", -6.0)
+		else:
+			_start_reload()
 		return
 	a["mag"] -= 1
 	cooldown = d["rate"]
 	var origin := camera.global_position
 	var aim := -camera.global_transform.basis.z
 	main.director.request_shoot.rpc_id(1, origin, aim, current_weapon)
+	Sound.play("shot_" + current_weapon, -4.0, 0.03)
 	head.rotation.x = clampf(head.rotation.x + d["recoil"], -1.5, 1.5)
 	rotate_y(randf_range(-1.0, 1.0) * d["recoil"] * 0.3)
 	gun_pivot.position.z += 0.07
@@ -299,6 +308,7 @@ func _start_reload() -> void:
 	if reload_left > 0.0 or a["mag"] >= _mag_size(current_weapon) or a["reserve"] <= 0:
 		return
 	reload_left = d["reload"] * Profile.reload_mult() * Profile.gun_reload_mult(current_weapon)
+	Sound.play("reload", -8.0, 0.0)
 
 
 func _finish_reload() -> void:
@@ -322,6 +332,8 @@ func _process(delta: float) -> void:
 	var gun_tilt := -0.9 if reload_left > 0.0 else 0.0
 	gun_pivot.rotation.x = lerpf(gun_pivot.rotation.x, gun_tilt, 10.0 * delta)
 
+	_footsteps(delta)
+
 	if not is_local and main:
 		var st: Dictionary = main.director.player_state(peer_id)
 		var downed: bool = st.get("downed", false)
@@ -332,6 +344,25 @@ func _process(delta: float) -> void:
 		name_tag.modulate = Color(1, 0.3, 0.3) if downed else Color.WHITE
 		body.rotation.x = lerp_angle(body.rotation.x, -PI / 2.0 if downed else 0.0, 6.0 * delta)
 		body.position.y = lerpf(body.position.y, 0.4 if downed else 0.0, 6.0 * delta)
+
+
+## Footstep sounds for every survivor, based on how far they moved.
+func _footsteps(delta: float) -> void:
+	var moved := global_position - last_position
+	last_position = global_position
+	if delta <= 0.0 or absf(moved.y) > 0.05:
+		return
+	var speed := Vector2(moved.x, moved.z).length() / delta
+	if speed < 1.5 or speed > 20.0:
+		return
+	step_distance += speed * delta
+	if step_distance >= 2.1:
+		step_distance = 0.0
+		var sound := "footstep_%d" % randi_range(1, 2)
+		if is_local:
+			Sound.play(sound, -16.0, 0.1)
+		else:
+			Sound.play_at(sound, global_position, -8.0, 0.1)
 
 
 func _update_gun_model() -> void:

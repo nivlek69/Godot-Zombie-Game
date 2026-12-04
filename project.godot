@@ -19,6 +19,7 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 
 Network="*res://scripts/network.gd"
 Profile="*res://scripts/profile.gd"
+Sound="*res://scripts/sound.gd"
 
 [display]
 

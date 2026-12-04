@@ -36,10 +36,11 @@ The work is split into milestones. Each one ends with a game you can play.
 
 ## Milestone 2: sound and feel
 
-- Gun sounds, zombie groans, footsteps, music that builds as waves rise
+- ✅ Gun sounds, zombie groans, footsteps, music that builds as waves rise
 - Proper 3D models and animations for guns, zombies and players
 - Blood and impact particles, screen shake, better muzzle flash
-- Settings menu: mouse sensitivity, volume, graphics quality, field of view
+- ✅ Settings: mouse sensitivity, music and effects volume
+- Settings: graphics quality, field of view
 
 ## Milestone 3: more to do in a run
 

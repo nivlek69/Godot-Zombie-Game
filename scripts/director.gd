@@ -179,6 +179,7 @@ func _update_players(delta: float) -> void:
 					players[reviver]["points"] += 100
 					_give_xp(reviver, XP_REVIVE, "")
 					_event_all("announce", "%s revived %s" % [players[reviver]["name"], p["name"]])
+					_event_all("sound", "revive")
 			else:
 				p["revive"] = 0.0
 			if p["downed"] and p["bleed"] <= 0.0:
@@ -222,6 +223,7 @@ func _update_waves(delta: float) -> void:
 	elif alive == 0:
 		break_left = BREAK_BETWEEN_WAVES
 		_event_all("announce", "Wave %d survived!" % wave)
+		_event_all("sound", "wave_clear")
 		_give_xp_all(20 + 10 * wave)
 		print("[host] Wave %d cleared." % wave)
 
@@ -236,6 +238,7 @@ func _start_wave() -> void:
 	else:
 		_event_all("announce", "WAVE %d" % wave)
 	_event_all("refill", wave)
+	_event_all("sound", "wave_start")
 	print("[host] Wave %d started: %d zombies." % [wave, to_spawn])
 
 
@@ -347,6 +350,7 @@ func _step_done(delta: float) -> bool:
 					items_left.erase(item)
 					var total: int = step["items"].size()
 					_event_all("announce", "Found one! (%d/%d)" % [total - items_left.size(), total], 1.5)
+					_event_all("sound", "pickup")
 			return items_left.is_empty()
 		"survive":
 			step_progress -= delta
@@ -381,6 +385,7 @@ func _chapter_complete() -> void:
 	_respawn_dead()
 	_give_xp_all(XP_CHAPTER * (chapter + 1))
 	_event_all("chapter_done", chapter + 1)
+	_event_all("sound", "chapter_done")
 	_event_all("announce", "CHAPTER %d COMPLETE" % (chapter + 1), 4.0)
 	_event_all("dialogue", ch["outro"])
 	print("[host] Chapter %d complete." % (chapter + 1))
@@ -539,6 +544,7 @@ func _check_game_over() -> void:
 		if not players[id]["downed"] and not players[id]["dead"]:
 			return
 	game_over_left = GAME_OVER_TIME
+	_event_all("sound", "game_over")
 	if mode == "story":
 		_event_all("announce", "MISSION FAILED\nEveryone is down.", 6.0)
 	else:
@@ -694,7 +700,7 @@ func request_shoot(origin: Vector3, aim: Vector3, weapon: String) -> void:
 		best_kind = maxi(best_kind, kind)
 	if best_kind > 0:
 		_event(id, "hitmarker", best_kind)
-	fx_shot.rpc(id, origin, ends, kinds)
+	fx_shot.rpc(id, weapon, origin, ends, kinds)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -743,5 +749,5 @@ func client_event(kind: String, value) -> void:
 
 
 @rpc("authority", "call_local", "unreliable")
-func fx_shot(shooter_id: int, origin: Vector3, ends: PackedVector3Array, kinds: PackedInt32Array) -> void:
-	main.on_fx_shot(shooter_id, origin, ends, kinds)
+func fx_shot(shooter_id: int, weapon: String, origin: Vector3, ends: PackedVector3Array, kinds: PackedInt32Array) -> void:
+	main.on_fx_shot(shooter_id, weapon, origin, ends, kinds)

@@ -78,6 +78,7 @@ func _process(delta: float) -> void:
 			radio_speaker.add_theme_color_override("font_color", SPEAKER_COLORS.get(speaker, ACCENT))
 			radio_text.text = str(line[1])
 			radio_panel.visible = true
+			Sound.play("radio_static", -14.0)
 			radio_left = 2.0 + str(line[1]).length() / 22.0
 
 
