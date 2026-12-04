@@ -14,7 +14,16 @@ const CRAWL_SPEED := 1.2
 const JUMP_VELOCITY := 5.2
 const GRAVITY := 16.0
 const MOUSE_SENSITIVITY := 0.0025
-const GUN_BASE := Vector3(0.22, -0.2, -0.45)
+const GUN_BASE := Vector3(0.17, -0.17, -0.42)
+## Gun 3D models (made by tools/make_models.gd).
+const GUN_MODELS := {
+	"pistol": preload("res://assets/models/gun_pistol.glb"),
+	"smg": preload("res://assets/models/gun_smg.glb"),
+	"shotgun": preload("res://assets/models/gun_shotgun.glb"),
+	"rifle": preload("res://assets/models/gun_rifle.glb"),
+	"lmg": preload("res://assets/models/gun_lmg.glb"),
+	"magnum": preload("res://assets/models/gun_magnum.glb"),
+}
 
 var main
 var peer_id := 1
@@ -25,7 +34,8 @@ var current_weapon := "pistol"
 var head: Node3D
 var camera: Camera3D
 var gun_pivot: Node3D
-var gun_mesh: MeshInstance3D
+var gun_model: Node3D
+var held_gun: Node3D
 var muzzle: Node3D
 var muzzle_light: OmniLight3D
 var body: Node3D
@@ -85,9 +95,7 @@ func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
 	gun_pivot = Node3D.new()
 	gun_pivot.position = GUN_BASE
 	camera.add_child(gun_pivot)
-	gun_mesh = MeshInstance3D.new()
-	gun_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	gun_pivot.add_child(gun_mesh)
+
 	muzzle = Node3D.new()
 	gun_pivot.add_child(muzzle)
 	muzzle_light = OmniLight3D.new()
@@ -368,16 +376,63 @@ func _footsteps(delta: float) -> void:
 func _update_gun_model() -> void:
 	shown_weapon = current_weapon
 	var d = Weapons.DATA[current_weapon]
-	var size: Vector3 = d["size"]
-	var mesh := Fx.box(size)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = d["color"]
+	var finish: Color = d["color"]
 	var skin_index := int(look.get("gun_skins", {}).get(current_weapon, 0))
 	if skin_index > 0 and skin_index < Profile.GUN_SKINS.size():
-		mat.albedo_color = Profile.GUN_SKINS[skin_index]["color"]
-	mat.metallic = 0.5
-	mat.roughness = 0.45
-	gun_mesh.mesh = mesh
-	gun_mesh.material_override = mat
-	gun_mesh.position = Vector3(0, 0, -size.z * 0.5 + 0.1)
-	muzzle.position = Vector3(0, 0.03, -size.z + 0.05)
+		finish = Profile.GUN_SKINS[skin_index]["color"]
+
+	# First-person gun with your hands on it
+	if gun_model:
+		gun_model.queue_free()
+	gun_model = _make_gun(current_weapon, finish)
+	gun_pivot.add_child(gun_model)
+	var mark := gun_model.find_child("Muzzle", true, false) as Node3D
+	muzzle.position = mark.position if mark else Vector3(0, 0.04, -0.4)
+	var grip := gun_model.find_child("Foregrip", true, false) as Node3D
+	_add_hands(gun_model, grip.position if grip else Vector3(0, -0.05, -0.2))
+
+	# The gun other players see in your hand
+	if held_gun:
+		held_gun.queue_free()
+	held_gun = _make_gun(current_weapon, finish)
+	held_gun.position = Vector3(0.3, 1.05, -0.28)
+	held_gun.scale = Vector3.ONE * 1.3
+	body.add_child(held_gun)
+
+
+## Loads a gun model and paints its "finish" parts in the gun's colour.
+func _make_gun(weapon: String, finish: Color) -> Node3D:
+	var model: Node3D = GUN_MODELS[weapon].instantiate()
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(i) as StandardMaterial3D
+			if m and m.resource_name.contains("finish"):
+				var painted := m.duplicate() as StandardMaterial3D
+				painted.albedo_color = finish
+				mi.set_surface_override_material(i, painted)
+	return model
+
+
+## Right hand on the grip, left hand under the front of the gun.
+func _add_hands(gun: Node3D, foregrip: Vector3) -> void:
+	var skin: Color = CharacterModel.SKIN_TONES[int(look.get("skin", 1)) % CharacterModel.SKIN_TONES.size()]
+	var sleeve: Color = CharacterModel.SHIRT_COLORS[int(look.get("shirt", 0)) % CharacterModel.SHIRT_COLORS.size()]
+	# Right hand wrapped around the grip
+	Fx.add_mesh(gun, Fx.box(Vector3(0.06, 0.08, 0.075)), skin, Vector3(0.004, -0.05, 0.02))
+	Fx.add_mesh(gun, Fx.box(Vector3(0.022, 0.022, 0.05)), skin, Vector3(-0.024, -0.02, -0.01))
+	_limb(gun, Vector3(0.0, -0.06, 0.05), Vector3(0.06, -0.2, 0.4), 0.055, skin)
+	_limb(gun, Vector3(0.03, -0.13, 0.22), Vector3(0.1, -0.3, 0.6), 0.075, sleeve)
+	# Left hand
+	Fx.add_mesh(gun, Fx.box(Vector3(0.07, 0.05, 0.085)), skin, foregrip + Vector3(-0.005, -0.035, 0))
+	_limb(gun, foregrip + Vector3(-0.01, -0.05, 0.03), foregrip + Vector3(-0.14, -0.2, 0.28), 0.05, skin)
+	_limb(gun, foregrip + Vector3(-0.08, -0.13, 0.17), foregrip + Vector3(-0.25, -0.35, 0.5), 0.07, sleeve)
+	for mi in gun.find_children("*", "MeshInstance3D", false, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## A box stretched from one point to another (an arm piece).
+func _limb(parent: Node3D, from: Vector3, to: Vector3, thickness: float, color: Color) -> void:
+	var dir := to - from
+	var mi := Fx.add_mesh(parent, Fx.box(Vector3(thickness, thickness, dir.length())), color, (from + to) * 0.5)
+	mi.basis = Basis.looking_at(dir, Vector3.UP)

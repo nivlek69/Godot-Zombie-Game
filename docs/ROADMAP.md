@@ -37,7 +37,8 @@ The work is split into milestones. Each one ends with a game you can play.
 ## Milestone 2: sound and feel
 
 - ✅ Gun sounds, zombie groans, footsteps, music that builds as waves rise
-- Proper 3D models and animations for guns, zombies and players
+- ✅ 3D models and animations for zombies (walk, attack, death fall) and guns (with first-person hands)
+- Better 3D models for players
 - Blood and impact particles, screen shake, better muzzle flash
 - ✅ Settings: mouse sensitivity, music and effects volume
 - Settings: graphics quality, field of view

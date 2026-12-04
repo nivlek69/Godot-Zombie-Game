@@ -95,6 +95,24 @@ Every sound effect and both music tracks are made from scratch by
 - To **replace** a sound with your own, put a `.wav` with the same name in `audio/`.
 - Volume and mouse sensitivity are on the **Settings** tab.
 
+## 3D models
+
+The zombies and guns are 3D models in `assets/models/` (`.glb` files, a
+standard 3D format). They're built by `tools/make_models.gd` out of simple
+shapes, so nothing was downloaded.
+
+- Zombies: two kinds of Walker, a skinny Runner, a big Brute, The Butcher (apron
+  and cleaver) and Patient Zero (hospital gown, glowing veins). They walk with a
+  limp, sway, reach for you when they attack, and fall over when they die.
+- Guns: each of the 6 guns has its own model, held in your hands in first person.
+  Other players see the gun you're holding. Gun colours still apply.
+- To **change** a model, edit `tools/make_models.gd` and run:
+  `C:\Godot\Godot_v4.7.2-stable_win64_console.exe --headless --path . --script res://tools/make_models.gd`
+- To **replace** a model with one you made in Blender, save it as a `.glb` with the
+  same name. Zombies need joints with the same names (Hips, Spine, Head, ArmL,
+  ForearmL, ArmR, ForearmR, LegL, ShinL, LegR, ShinR) for the animation to work;
+  guns need `Muzzle` and `Foregrip` points.
+
 ## How the code is organised
 
 Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
@@ -116,6 +134,7 @@ Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
 | `fx.gd` | Simple shapes, bullet tracers and impacts |
 | `sound.gd` | Plays sound effects and the layered music |
 | `tools/make_sounds.gd` | Generates every sound and music track into `audio/` |
+| `tools/make_models.gd` | Builds the zombie and gun 3D models into `assets/models/` |
 
 The host's computer is in charge of zombies, health and points. Each player's
 own computer moves their survivor and sends shots to the host, which works out
