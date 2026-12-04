@@ -207,7 +207,7 @@ static func build(parent: Node3D) -> Dictionary:
 
 	var shop := _build_shop(region)
 	return {"region": region, "lamps": lamps, "blinkers": blinkers,
-		"doors": shop["doors"], "spinners": shop["spinners"]}
+		"doors": shop["doors"], "spinners": shop["spinners"], "env": env, "moon": moon}
 
 
 ## Doors, gun pedestals and perk machines (see shop.gd).

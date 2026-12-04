@@ -93,6 +93,7 @@ func _setup_controls() -> void:
 	for i in number_keys.size():
 		_key("weapon_%d" % (i + 1), number_keys[i])
 	_mouse("shoot", MOUSE_BUTTON_LEFT)
+	_mouse("aim", MOUSE_BUTTON_RIGHT)
 	_mouse("next_weapon", MOUSE_BUTTON_WHEEL_DOWN)
 	_mouse("prev_weapon", MOUSE_BUTTON_WHEEL_UP)
 

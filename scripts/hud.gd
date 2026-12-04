@@ -191,7 +191,7 @@ func update_game(state: Dictionary, me: Dictionary, gun: Dictionary, prompt: Str
 			down_label.text = "YOU'RE DOWN!\nA teammate can revive you (hold E).  %d s left" % ceili(me.get("bleed", 0.0))
 	else:
 		down_label.text = ""
-	crosshair.visible = not me.get("dead", false)
+	crosshair.visible = not me.get("dead", false) and not gun.get("aiming", false)
 
 	var rows := []
 	var ps: Dictionary = state.get("players", {})

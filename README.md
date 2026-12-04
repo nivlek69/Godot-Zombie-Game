@@ -41,7 +41,8 @@ Which address to use:
 | WASD | Move |
 | Shift | Sprint |
 | Space | Jump |
-| Mouse | Aim, left click to shoot |
+| Mouse | Look around, left click to shoot |
+| Right click (hold) | Aim down the sights: zoom in, steadier shots, slower walking |
 | R | Reload |
 | 1–6 / mouse wheel | Switch gun |
 | E | Buy (crate, doors, guns on pedestals, perk machines) / hold near a downed friend to revive |
@@ -70,6 +71,20 @@ In both modes:
 - Spend points at the **Mystery Crate** in the middle of the map for a random gun.
 - At 0 health you're **down**, not dead. A friend can hold **E** next to you to revive you.
   After 30 seconds you bleed out and sit out until the next wave or objective.
+
+## How it feels
+
+- **Hits**: blood sprays from zombies, they jerk back when shot, and kills
+  leave a pool of blood. Missed shots kick up dust and sparks.
+- **Guns**: a muzzle flash and recoil kick, the gun sways as you turn, lowers
+  when you sprint, and dips when you land. Reloads tilt the gun and slap the
+  magazine in, the shotgun loads shells one by one and pumps after each shot,
+  and switching guns brings the new one up from below.
+- **Screen shake** from explosions, big guns and getting hit.
+- **Online**: other players and zombies glide smoothly between network updates,
+  so they don't stutter over the internet and use less data.
+- **Settings tab**: field of view (60 to 100) and graphics quality (Low, Medium,
+  High). Use Low if the game is slow on your PC.
 
 ## Spending points in a run
 

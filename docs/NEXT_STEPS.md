@@ -24,23 +24,16 @@ installed and a copy of the code.
 - **A lobby screen**: see who's joined, a ready button, and the host picks the
   mode once everyone is in.
 
-## 2. Make it feel good to play
+## 2. Make it feel good to play ✅ done
 
-These are the things players notice in the first minute.
+Blood sprays and pools, zombies flinch when shot, dust and sparks on walls,
+a real muzzle flash, screen shake, aim down sights (right-click), gun
+animations (recoil, sway, reload, switching, shotgun pump), smooth movement
+online, and field of view and graphics quality settings. See "How it feels" in the README.
 
-- **Hit feedback**: blood puffs when you hit a zombie, a small screen shake when
-  you fire big guns or get hit, and a brighter muzzle flash.
-- **Aim down sights** with right-click: the gun moves to the middle of the screen,
-  the view zooms in a little, and spread gets tighter.
-- **Gun animations**: a proper reload (magazine out and in, shotgun shells one by
-  one), a pull-out when switching guns, and the shotgun pump after each shot.
-  Right now reloading just tilts the gun.
-- **Smoother movement online**: other players and zombies are sent every
-  frame with no smoothing. Over the internet (not on the same Wi-Fi) they can
-  stutter and use a lot of data when there are many zombies. Sending them less
-  often and blending between updates would fix both.
-- **Settings**: field of view, graphics quality (shadows, fog), and changing
-  the controls.
+Ideas to build on it later: changing the controls in Settings, a hit
+direction arrow when something hits you from behind, and proper animated
+magazines (the gun models are one piece right now).
 
 ## 3. More to do in a run ✅ done
 
@@ -84,6 +77,5 @@ power up a gun), barricades zombies break through, and more perks.
 ## Suggested order
 
 1. Windows build, and play a real game with friends
-2. Hit feedback, aim down sights, gun animations
-3. Smoother online movement (sooner if friends play from far away)
-4. New zombie types, then story chapter 4
+2. New zombie types, then story chapter 4
+3. Easier joining and a lobby screen

@@ -48,8 +48,14 @@ var joints := {}
 var base_rot := {}
 var last_pos := Vector3.ZERO
 var walk := 0.0
+## Jerks back when shot (0..1), shown on every computer.
+var hit_jolt := 0.0
+var hit_twist := 0.0
 ## Where the body is in the world (kept for the falling corpse).
 var body_xf := Transform3D()
+## Where the host says this zombie is; other computers glide towards it.
+var net_pos := Vector3.ZERO
+var net_rot := 0.0
 var attack_cooldown := 0.8
 var repath_time := 0.0
 var flinch := 0.0
@@ -69,6 +75,7 @@ func setup(data: Dictionary) -> void:
 	damage = t["damage"]
 	size = t["size"]
 	position = data["pos"]
+	net_pos = position
 	anim_time = float(data["id"])
 	collision_layer = 4
 	collision_mask = 1
@@ -117,7 +124,8 @@ func setup(data: Dictionary) -> void:
 	var sync := MultiplayerSynchronizer.new()
 	sync.name = "Sync"
 	var config := SceneReplicationConfig.new()
-	for path in [".:position", ".:rotation", ".:attack_count"]:
+	sync.replication_interval = 0.05 # 20 times a second; others smooth between updates
+	for path in [".:net_pos", ".:net_rot", ".:attack_count"]:
 		var np := NodePath(path)
 		config.add_property(np)
 		config.property_set_spawn(np, true)
@@ -158,7 +166,16 @@ func take_damage(amount: float) -> bool:
 
 func _process(delta: float) -> void:
 	age += delta
-	# Climb up out of the ground when spawned.
+	if multiplayer.is_server():
+		net_pos = global_position
+		net_rot = rotation.y
+	else:
+		var t := 1.0 - exp(-12.0 * delta)
+		if global_position.distance_to(net_pos) > 5.0:
+			global_position = net_pos
+		else:
+			global_position = global_position.lerp(net_pos, t)
+		rotation.y = lerp_angle(rotation.y, net_rot, t)	# Climb up out of the ground when spawned.
 	visual.position.y = lerpf(-1.9 * size, 0.0, clampf(age / RISE_TIME, 0.0, 1.0))
 	# How fast we're moving (works on every PC, not just the host).
 	var moved := Vector3(global_position.x - last_pos.x, 0, global_position.z - last_pos.z).length()
@@ -167,6 +184,7 @@ func _process(delta: float) -> void:
 	walk = move_toward(walk, target_walk, delta * 4.0)
 	anim_time += delta * (2.0 + speed * 1.5 * walk) / size
 	swing = maxf(swing - delta * 3.0, 0.0)
+	hit_jolt = maxf(hit_jolt - delta * 5.0, 0.0)
 	_animate()
 	if attack_count != seen_attacks:
 		seen_attacks = attack_count
@@ -191,8 +209,9 @@ func _animate() -> void:
 	_pose("ShinL", Vector3(-maxf(0.0, cos(t)) * 0.8 * walk, 0, 0))
 	_pose("ShinR", Vector3(-maxf(0.0, -cos(t)) * 0.8 * walk * limp, 0, 0))
 	_pose("Hips", Vector3(0, s * 0.12 * walk, sin(t) * 0.05))
-	_pose("Spine", Vector3(sin(t * 2.0) * 0.04 * walk - reach_up * 0.25, -s * 0.1 * walk, sin(t * 0.7) * 0.06))
-	_pose("Head", Vector3(sin(t * 0.9) * 0.12, sin(t * 0.43) * 0.3, sin(t * 0.6) * 0.15))
+	var j := hit_jolt * hit_jolt
+	_pose("Spine", Vector3(sin(t * 2.0) * 0.04 * walk - reach_up * 0.25 + j * 0.45, -s * 0.1 * walk + j * hit_twist, sin(t * 0.7) * 0.06))
+	_pose("Head", Vector3(sin(t * 0.9) * 0.12 + j * 0.4, sin(t * 0.43) * 0.3, sin(t * 0.6) * 0.15 + j * hit_twist))
 	_pose("ArmL", Vector3(sin(t * 0.8) * 0.15 - s * 0.15 * walk + reach_up * 0.9, 0, sin(t * 0.5) * 0.08))
 	_pose("ArmR", Vector3(cos(t * 0.7) * 0.15 + s * 0.15 * walk + reach_up * 0.9, 0, -sin(t * 0.6) * 0.08))
 	_pose("ForearmL", Vector3(sin(t * 1.3) * 0.15 - reach_up * 0.3, 0, 0))
@@ -288,3 +307,8 @@ func _groan() -> void:
 			Sound.play_at("boss_roar", pos, 2.0, 0.05)
 		_:
 			Sound.play_at("groan_%d" % randi_range(1, 3), pos, -4.0, 0.15)
+
+## Called when a bullet hits this zombie (for the flinch).
+func hit_react(_dir: Vector3) -> void:
+	hit_jolt = 1.0
+	hit_twist = randf_range(-0.35, 0.35)

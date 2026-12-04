@@ -12,6 +12,7 @@ extends Node3D
 ##   --profile=NAME       use a separate save file (so tests don't touch your real one)
 ##   --menu-tab=N         open a main menu tab (0 Play, 1 Character, 2 Upgrades)
 ##   --bot                your player shoots the nearest zombie by itself
+##   --aim                hold right-click (aim down sights), for screenshots
 ##   --test-extras        (host) buys doors/guns/perks, uses power-ups, a grenade and the knife
 ##   --quit-after=SECONDS close the game automatically
 ##   --screenshot=FILE    save a picture of the screen just before quitting
@@ -30,12 +31,15 @@ var world: NavigationRegion3D
 var lamps: Array = []
 var blinkers: Array = []
 var doors := {}
+var environment: Environment
+var moon: DirectionalLight3D
 var applied_doors := []
 var spinners: Array = []
 var powerup_markers: Array = []
 var spectate_cam: Camera3D
 var spectate_index := 0
 var test_extras := false
+var hold_aim := false
 var players_root: Node3D
 var zombies_root: Node3D
 var effects_root: Node3D
@@ -65,6 +69,8 @@ func _ready() -> void:
 	lamps = built["lamps"]
 	blinkers = built["blinkers"]
 	doors = built["doors"]
+	environment = built["env"]
+	moon = built["moon"]
 	spinners = built["spinners"]
 	spectate_cam = Camera3D.new()
 	spectate_cam.fov = 75.0
@@ -102,6 +108,8 @@ func _ready() -> void:
 	add_child(menu)
 	menu.host_pressed.connect(_on_host_pressed)
 	menu.join_pressed.connect(_on_join_pressed)
+	menu.settings_changed.connect(apply_graphics)
+	apply_graphics()
 	if Network.last_message != "":
 		menu.set_status(Network.last_message)
 		Network.last_message = ""
@@ -250,6 +258,8 @@ func _process(delta: float) -> void:
 		_update_hud()
 		if bot:
 			_bot_shoot(delta)
+		if hold_aim:
+			Input.action_press("aim")
 
 
 func _update_hud() -> void:
@@ -392,6 +402,9 @@ func on_client_event(kind: String, value) -> void:
 		"hurt":
 			hud.flash_damage()
 			Sound.play("hurt", -3.0)
+			if me:
+				me.add_shake(0.5)
+				me.hurt_kick()
 		"hitmarker":
 			hud.show_hitmarker(value == 2)
 			Sound.play("killmarker" if value == 2 else "hitmarker", -10.0)
@@ -456,8 +469,20 @@ func on_fx_shot(shooter_id: int, weapon: String, origin: Vector3, ends: PackedVe
 		elif i == 0:
 			Sound.play_at("hit_wall", ends[i], -14.0, 0.2)
 	for i in ends.size():
+		var dir := (ends[i] - origin).normalized()
 		Fx.tracer(effects_root, from, ends[i])
-		Fx.impact(effects_root, ends[i], kinds[i])
+		Fx.impact(effects_root, ends[i], kinds[i], dir)
+		if kinds[i] == 1:
+			_flinch_zombie_near(ends[i], dir)
+
+
+## Makes the zombie that was hit jerk back (on every computer).
+func _flinch_zombie_near(pos: Vector3, dir: Vector3) -> void:
+	for z in zombies_root.get_children():
+		var center: Vector3 = z.global_position + Vector3(0, 0.9 * z.size, 0)
+		if center.distance_to(pos) < 1.3 * z.size:
+			z.hit_react(dir)
+			return
 
 
 # ================================================================ command line (for testing)
@@ -483,6 +508,8 @@ func _read_command_line() -> void:
 			director.debug_fast_story = true
 		elif arg == "--bot":
 			bot = true
+		elif arg == "--aim":
+			hold_aim = true
 		elif arg == "--test-extras":
 			test_extras = true
 		elif arg == "--host":
@@ -510,7 +537,7 @@ func _bot_shoot(delta: float) -> void:
 			best = z
 	if best:
 		var target: Vector3 = best.global_position + Vector3(0, 1.2, 0)
-		director.request_shoot.rpc_id(1, eye, (target - eye).normalized(), "pistol")
+		director.request_shoot.rpc_id(1, eye, (target - eye).normalized(), "pistol", false)
 
 
 func _print_test_summary() -> void:
@@ -702,3 +729,17 @@ func on_fx_melee(attacker_id: int, hit: bool, pos: Vector3) -> void:
 	if hit:
 		Sound.play_at("knife_hit", pos, 0.0, 0.1)
 		Fx.impact(effects_root, pos, 1)
+
+# ================================================================ graphics quality
+
+## Low / Medium / High from the Settings tab.
+func apply_graphics() -> void:
+	var q := int(Profile.settings.get("quality", 2.0))
+	for light in lamps:
+		light.shadow_enabled = q >= 2
+	moon.shadow_enabled = q >= 1
+	environment.glow_enabled = q >= 1
+	var vp := get_viewport()
+	vp.scaling_3d_scale = 0.75 if q == 0 else 1.0
+	vp.msaa_3d = Viewport.MSAA_2X if q >= 2 else Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q == 1 else Viewport.SCREEN_SPACE_AA_DISABLED

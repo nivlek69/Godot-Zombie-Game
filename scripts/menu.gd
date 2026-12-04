@@ -6,6 +6,7 @@ extends CanvasLayer
 
 signal host_pressed(mode: String, chapter: int)
 signal join_pressed(address: String)
+signal settings_changed
 
 const CharacterModel = preload("res://scripts/character_model.gd")
 const Weapons = preload("res://scripts/weapons.gd")
@@ -365,28 +366,45 @@ func _build_settings_tab() -> void:
 	box.add_child(_slider_row("Music volume", "music", 0.0, 1.0))
 	box.add_child(_slider_row("Sound effects volume", "sfx", 0.0, 1.0))
 	box.add_child(_slider_row("Mouse sensitivity", "mouse", 0.3, 2.5))
+	box.add_child(_slider_row("Field of view", "fov", 60.0, 100.0, false))
+	var quality_row := VBoxContainer.new()
+	quality_row.add_child(_label("Graphics quality (lower it if the game is slow)", 18, HORIZONTAL_ALIGNMENT_LEFT))
+	var quality := OptionButton.new()
+	for q in ["Low: no shadows from lamps, lower resolution", "Medium: moon shadows only", "High: all shadows, smoother edges"]:
+		quality.add_item(q)
+	quality.select(int(Profile.settings.get("quality", 2.0)))
+	quality.item_selected.connect(func(index: int) -> void:
+		Profile.set_setting("quality", float(index))
+		settings_changed.emit())
+	quality_row.add_child(quality)
+	box.add_child(quality_row)
 	var note := _label("Settings save automatically.", 15, HORIZONTAL_ALIGNMENT_LEFT)
 	note.modulate = Color(1, 1, 1, 0.6)
 	box.add_child(note)
 
 
-func _slider_row(title: String, key: String, low: float, high: float) -> VBoxContainer:
+## percent: show the value as a percentage (volume) or as a plain number (degrees).
+func _slider_row(title: String, key: String, low: float, high: float, percent: bool = true) -> VBoxContainer:
 	var row := VBoxContainer.new()
 	var label := _label("", 18, HORIZONTAL_ALIGNMENT_LEFT)
 	row.add_child(label)
 	var slider := HSlider.new()
 	slider.min_value = low
 	slider.max_value = high
-	slider.step = 0.05
+	slider.step = 0.05 if percent else 1.0
 	slider.value = float(Profile.settings.get(key, 1.0))
 	slider.custom_minimum_size = Vector2(0, 28)
 	var show_value := func(v: float) -> void:
-		label.text = "%s:  %d%%" % [title, int(round(v * 100.0))]
+		if percent:
+			label.text = "%s:  %d%%" % [title, int(round(v * 100.0))]
+		else:
+			label.text = "%s:  %d" % [title, int(round(v))]
 	show_value.call(slider.value)
 	slider.value_changed.connect(func(v: float) -> void:
 		show_value.call(v)
 		Profile.set_setting(key, v)
-		Sound.apply_settings())
+		Sound.apply_settings()
+		settings_changed.emit())
 	row.add_child(slider)
 	return row
 

@@ -682,7 +682,8 @@ func register_player(info: Dictionary) -> void:
 
 
 @rpc("any_peer", "call_local", "reliable")
-func request_shoot(origin: Vector3, aim: Vector3, weapon: String) -> void:
+## aiming: the player is aiming down the sights (bullets spread less).
+func request_shoot(origin: Vector3, aim: Vector3, weapon: String, aiming: bool) -> void:
 	if not active or not Weapons.DATA.has(weapon):
 		return
 	var id := _sender()
@@ -706,8 +707,9 @@ func request_shoot(origin: Vector3, aim: Vector3, weapon: String) -> void:
 	var kinds := PackedInt32Array()
 	aim = aim.normalized()
 	var best_kind := 0
+	var spread := float(d["spread"]) * (0.35 if aiming else 1.0)
 	for i in int(d["pellets"]):
-		var wobble := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * float(d["spread"])
+		var wobble := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * spread
 		var to := origin + (aim + wobble).normalized() * float(d["range"])
 		# Bullets hit the world (layer 1) and zombies (layer 3 = value 4), never players.
 		var query := PhysicsRayQueryParameters3D.create(origin, to, 1 | 4)

@@ -45,7 +45,8 @@ var gun_skin := {}          # weapon id -> index into GUN_SKINS
 var story_done := 0         # how many story chapters are finished
 var best_wave := 0
 ## music / sfx: volume 0..1, mouse: sensitivity multiplier
-var settings := {"music": 0.6, "sfx": 0.9, "mouse": 1.0}
+## quality: 0 = low, 1 = medium, 2 = high.
+var settings := {"music": 0.6, "sfx": 0.9, "mouse": 1.0, "fov": 80.0, "quality": 2.0}
 
 var _dirty := false
 var _save_timer := 0.0

@@ -15,6 +15,10 @@ const JUMP_VELOCITY := 5.2
 const GRAVITY := 16.0
 const MOUSE_SENSITIVITY := 0.0025
 const GUN_BASE := Vector3(0.17, -0.17, -0.42)
+## How high each gun's sights are above the grip (for aiming down sights).
+const SIGHT_Y := {"pistol": 0.085, "magnum": 0.083, "smg": 0.108, "shotgun": 0.08, "rifle": 0.105, "lmg": 0.17}
+## Guns with a scope zoom in more when aiming.
+const SCOPED := ["rifle"]
 ## Gun 3D models (made by tools/make_models.gd).
 const GUN_MODELS := {
 	"pistol": preload("res://assets/models/gun_pistol.glb"),
@@ -61,7 +65,28 @@ var melee_left := 0.0
 var melee_cooldown := 0.0
 var grenade_cooldown := 0.0
 var shake := 0.0
-
+# Smooth movement for other players: the owner sends these, everyone else
+# glides towards them.
+var net_pos := Vector3.ZERO
+var net_rot := 0.0
+var net_pitch := 0.0
+# Gun feel (first person)
+var aim_held := false
+var aim_amount := 0.0
+var ads_pos := GUN_BASE
+var reload_total := 1.0
+var raise_left := 0.0
+var pump_left := 0.0
+var kick_rot := 0.0
+var kick_z := 0.0
+var sway := Vector2.ZERO
+var land_dip := 0.0
+var was_on_floor := true
+var sprinting := false
+var sprint_amount := 0.0
+var fp_flash: Node3D
+var held_flash: Node3D
+var held_muzzle: Node3D
 
 ## Called right after creation, on every computer, before the player
 ## enters the scene.
@@ -70,6 +95,7 @@ func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
 	look = player_look
 	name = str(id)
 	position = pos
+	net_pos = pos
 	collision_layer = 2
 	collision_mask = 1 | 4
 
@@ -115,6 +141,9 @@ func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
 	muzzle_light.omni_range = 7.0
 	muzzle_light.light_energy = 0.0
 	muzzle.add_child(muzzle_light)
+	fp_flash = Fx.muzzle_flash()
+	fp_flash.get_child(fp_flash.get_child_count() - 1).queue_free() # muzzle_light does the lighting
+	muzzle.add_child(fp_flash)
 	# Knife for melee (only shown while swinging)
 	knife = Node3D.new()
 	knife.visible = false
@@ -129,7 +158,8 @@ func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
 	var sync := MultiplayerSynchronizer.new()
 	sync.name = "Sync"
 	var config := SceneReplicationConfig.new()
-	for path in [".:position", ".:rotation", "Head:rotation", ".:current_weapon"]:
+	sync.replication_interval = 0.05 # 20 times a second; others smooth between updates
+	for path in [".:net_pos", ".:net_rot", ".:net_pitch", ".:current_weapon"]:
 		var np := NodePath(path)
 		config.add_property(np)
 		config.property_set_spawn(np, true)
@@ -183,6 +213,8 @@ func teleport(pos: Vector3) -> void:
 
 
 func muzzle_position() -> Vector3:
+	if not is_local and held_muzzle and is_instance_valid(held_muzzle):
+		return held_muzzle.global_position
 	return muzzle.global_position
 
 
@@ -200,6 +232,7 @@ func hud_info() -> Dictionary:
 		"reloading": reload_left > 0.0,
 		"slot": owned.find(current_weapon) + 1,
 		"slots": owned.size(),
+		"aiming": aim_amount > 0.5,
 		"grenades": int(main.director.my_state().get("grenades", 0)) if main else 0,
 	}
 
@@ -236,6 +269,9 @@ func _unhandled_input(event) -> void:
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 	if event is InputEventMouseMotion and captured:
 		var sens: float = MOUSE_SENSITIVITY * float(Profile.settings.get("mouse", 1.0))
+		sens *= camera.fov / maxf(_base_fov(), 1.0) # slower while zoomed in
+		sway += Vector2(event.relative.x, event.relative.y) * 0.0007
+		sway = sway.limit_length(0.12)
 		rotate_y(-event.relative.x * sens)
 		head.rotate_x(-event.relative.y * sens)
 		head.rotation.x = clampf(head.rotation.x, -1.5, 1.5)
@@ -276,18 +312,26 @@ func _physics_process(delta: float) -> void:
 	if not captured or dead:
 		input = Vector2.ZERO
 	var direction := (transform.basis * Vector3(input.x, 0, input.y)).normalized()
+	aim_held = captured and Input.is_action_pressed("aim") and not dead and melee_left <= 0.0 and reload_left <= 0.0
 	var perk_speed := 1.15 if _has_perk("fast_feet") else 1.0
 	var speed := WALK_SPEED * Profile.speed_mult() * perk_speed
 	if downed:
 		speed = CRAWL_SPEED
-	elif Input.is_action_pressed("sprint") and input.y < 0:
+	elif Input.is_action_pressed("sprint") and input.y < 0 and not aim_held:
 		speed = SPRINT_SPEED * Profile.speed_mult() * perk_speed
+	if aim_held and not downed:
+		speed *= 0.65
+	sprinting = speed > WALK_SPEED * Profile.speed_mult() * perk_speed + 0.1 and input.length() > 0.1
 	var accel := 10.0 if is_on_floor() else 2.5
 	velocity.x = move_toward(velocity.x, direction.x * speed, accel * speed * delta)
 	velocity.z = move_toward(velocity.z, direction.z * speed, accel * speed * delta)
 	if captured and Input.is_action_just_pressed("jump") and is_on_floor() and not downed and not dead:
 		velocity.y = JUMP_VELOCITY
+	var falling_speed := -velocity.y
 	move_and_slide()
+	if is_on_floor() and not was_on_floor:
+		land_dip = clampf(falling_speed * 0.012, 0.02, 0.09)
+	was_on_floor = is_on_floor()
 	if global_position.y < -20.0:
 		teleport(Vector3(0, 1, 3))
 
@@ -298,6 +342,9 @@ func _physics_process(delta: float) -> void:
 	if downed and current_weapon != "pistol":
 		_switch("pistol")
 	_handle_gun(delta, downed, dead, captured)
+	net_pos = global_position
+	net_rot = rotation.y
+	net_pitch = head.rotation.x
 
 
 func _handle_gun(delta: float, downed: bool, dead: bool, captured: bool) -> void:
@@ -332,11 +379,16 @@ func _handle_gun(delta: float, downed: bool, dead: bool, captured: bool) -> void
 		add_shake(0.35)
 	var origin := camera.global_position
 	var aim := -camera.global_transform.basis.z
-	main.director.request_shoot.rpc_id(1, origin, aim, current_weapon)
+	var aiming := aim_amount > 0.6
+	main.director.request_shoot.rpc_id(1, origin, aim, current_weapon, aiming)
 	Sound.play("shot_" + current_weapon, -4.0, 0.03)
-	head.rotation.x = clampf(head.rotation.x + d["recoil"], -1.5, 1.5)
-	rotate_y(randf_range(-1.0, 1.0) * d["recoil"] * 0.3)
-	gun_pivot.position.z += 0.07
+	var recoil_mult := 0.6 if aiming else 1.0
+	head.rotation.x = clampf(head.rotation.x + d["recoil"] * recoil_mult, -1.5, 1.5)
+	rotate_y(randf_range(-1.0, 1.0) * d["recoil"] * 0.3 * recoil_mult)
+	kick_z += 0.03 + d["recoil"] * 0.6
+	kick_rot += 0.04 + d["recoil"] * 2.0
+	if current_weapon == "shotgun":
+		pump_left = 0.75
 	flash()
 	if a["mag"] == 0:
 		_start_reload()
@@ -350,6 +402,7 @@ func _start_reload() -> void:
 	reload_left = d["reload"] * Profile.reload_mult() * Profile.gun_reload_mult(current_weapon)
 	if _has_perk("quick_hands"):
 		reload_left *= 0.5
+	reload_total = reload_left
 	Sound.play("reload", -8.0, 0.0)
 
 
@@ -367,12 +420,11 @@ func _process(delta: float) -> void:
 	if shown_weapon != current_weapon:
 		_update_gun_model()
 	flash_left -= delta
-	muzzle_light.light_energy = 5.0 if flash_left > 0.0 else 0.0
-
-	var bob := Vector3(sin(bob_time) * 0.015, absf(cos(bob_time)) * 0.015, 0)
-	gun_pivot.position = gun_pivot.position.lerp(GUN_BASE + bob, 12.0 * delta)
-	var gun_tilt := -0.9 if reload_left > 0.0 else 0.0
-	gun_pivot.rotation.x = lerpf(gun_pivot.rotation.x, gun_tilt, 10.0 * delta)
+	_update_flash()
+	if is_local:
+		_animate_gun(delta)
+	else:
+		_glide_to_network(delta)
 	_animate_knife(delta)
 	# Screen shake (explosions, big guns)
 	shake = maxf(shake - delta * 2.5, 0.0)
@@ -428,6 +480,11 @@ func _update_gun_model() -> void:
 	gun_pivot.add_child(gun_model)
 	var mark := gun_model.find_child("Muzzle", true, false) as Node3D
 	muzzle.position = mark.position if mark else Vector3(0, 0.04, -0.4)
+	ads_pos = Vector3(0, -float(SIGHT_Y.get(current_weapon, 0.08)), -0.34)
+	var big := current_weapon in ["shotgun", "magnum", "lmg"]
+	fp_flash.scale = Vector3.ONE * (1.5 if big else 1.0)
+	raise_left = 0.35
+	pump_left = 0.0
 	var grip := gun_model.find_child("Foregrip", true, false) as Node3D
 	_add_hands(gun_model, grip.position if grip else Vector3(0, -0.05, -0.2))
 
@@ -437,7 +494,10 @@ func _update_gun_model() -> void:
 	held_gun = _make_gun(current_weapon, finish)
 	held_gun.position = Vector3(0.13, -0.1, -0.34)
 	rig["GunAnchor"].add_child(held_gun)
-
+	held_muzzle = held_gun.find_child("Muzzle", true, false) as Node3D
+	held_flash = Fx.muzzle_flash()
+	if held_muzzle:
+		held_muzzle.add_child(held_flash)
 
 ## Loads a gun model and paints its "finish" parts in the gun's colour.
 func _make_gun(weapon: String, finish: Color) -> Node3D:
@@ -581,3 +641,98 @@ func max_ammo() -> void:
 	for w in owned:
 		_fill_ammo(w)
 	reload_left = 0.0
+
+# ---------------------------------------------------------------- gun feel
+
+func _base_fov() -> float:
+	return float(Profile.settings.get("fov", 80.0))
+
+
+## Called by main.gd when you get hit: the view jolts.
+func hurt_kick() -> void:
+	if is_local:
+		head.rotation.x = clampf(head.rotation.x + randf_range(0.02, 0.05), -1.5, 1.5)
+		kick_rot += 0.1
+
+
+func _update_flash() -> void:
+	var on := flash_left > 0.0
+	muzzle_light.light_energy = 5.0 if on else 0.0
+	for f in [fp_flash, held_flash]:
+		if f and is_instance_valid(f):
+			if on and not f.visible:
+				f.rotation.z = randf() * TAU
+			f.visible = on
+
+
+## Where the first-person gun sits this frame: aiming, bobbing, recoil,
+## reloading, switching, the shotgun pump, sway, sprinting and landing.
+func _animate_gun(delta: float) -> void:
+	aim_amount = move_toward(aim_amount, 1.0 if aim_held else 0.0, delta * 6.0)
+	var a := smoothstep(0.0, 1.0, aim_amount)
+	var base_fov := _base_fov()
+	var zoom := 0.55 if current_weapon in SCOPED else 0.8
+	camera.fov = lerpf(base_fov, base_fov * zoom, a)
+
+	var bob := Vector3(sin(bob_time) * 0.015, absf(cos(bob_time)) * 0.015, 0) * (1.0 - a * 0.85)
+	var pos: Vector3 = GUN_BASE.lerp(ads_pos, a) + bob
+	var rot := Vector3.ZERO
+
+	sprint_amount = move_toward(sprint_amount, 1.0 if sprinting else 0.0, delta * 5.0)
+	pos += Vector3(-0.05, -0.06, 0.04) * sprint_amount
+	rot += Vector3(-0.25, 0.55, 0.15) * sprint_amount
+
+	if reload_left > 0.0:
+		var r := 1.0 - reload_left / maxf(reload_total, 0.01)
+		var down := smoothstep(0.0, 0.2, r) * (1.0 - smoothstep(0.75, 0.95, r))
+		pos += Vector3(-0.03, -0.09, 0.03) * down
+		rot += Vector3(-0.35, 0.15, 0.7) * down
+		if current_weapon == "shotgun":
+			rot.x += absf(sin(r * PI * 6.0)) * 0.12 * down # shells going in
+		else:
+			var slap := exp(-pow((r - 0.6) * 25.0, 2.0)) # magazine slapped in
+			pos.y += slap * 0.035
+			rot.z -= slap * 0.15
+		var charge := exp(-pow((r - 0.9) * 25.0, 2.0)) # pull the handle
+		pos.z += charge * 0.04
+
+	raise_left = maxf(raise_left - delta, 0.0)
+	var raise := pow(raise_left / 0.35, 2.0)
+	pos += Vector3(0, -0.25, 0.05) * raise
+	rot.x -= 0.9 * raise
+
+	if pump_left > 0.0:
+		pump_left -= delta
+		var pump := exp(-pow((0.75 - pump_left - 0.55) * 9.0, 2.0))
+		pos.z += pump * 0.06
+		rot.x += pump * 0.12
+		rot.z += pump * 0.08
+
+	kick_rot = lerpf(kick_rot, 0.0, minf(1.0, 12.0 * delta))
+	kick_z = lerpf(kick_z, 0.0, minf(1.0, 14.0 * delta))
+	pos.z += kick_z
+	rot.x += kick_rot * (1.0 - a * 0.5)
+
+	land_dip = lerpf(land_dip, 0.0, minf(1.0, 8.0 * delta))
+	pos.y -= land_dip
+
+	sway = sway.lerp(Vector2.ZERO, minf(1.0, 8.0 * delta))
+	var sway_amount := 1.0 - a * 0.7
+	rot.y += sway.x * sway_amount
+	rot.x += sway.y * sway_amount
+	pos.x -= sway.x * 0.03 * sway_amount
+
+	var follow := minf(1.0, 20.0 * delta)
+	gun_pivot.position = gun_pivot.position.lerp(pos, follow)
+	gun_pivot.rotation = gun_pivot.rotation.lerp(rot, follow)
+
+
+## Other players: glide to where their computer says they are.
+func _glide_to_network(delta: float) -> void:
+	var t := 1.0 - exp(-15.0 * delta)
+	if global_position.distance_to(net_pos) > 4.0:
+		global_position = net_pos # teleported
+	else:
+		global_position = global_position.lerp(net_pos, t)
+	rotation.y = lerp_angle(rotation.y, net_rot, t)
+	head.rotation.x = lerpf(head.rotation.x, net_pitch, t)
