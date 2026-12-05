@@ -81,6 +81,17 @@ func setup(main_node, survivor: CharacterBody3D, bot_id: int, gun: String, index
 	mag = mag_size
 
 
+## Switches to a new gun (the director hands out better ones as waves go up).
+func set_gun(gun: String) -> void:
+	if gun == weapon:
+		return
+	weapon = gun
+	mag_size = int(Weapons.DATA[gun]["mag"])
+	mag = mag_size
+	reload_left = 0.0
+	fire_cooldown = 0.4
+
+
 func _ready() -> void:
 	add_to_group("bot_brains")
 	agent = NavigationAgent3D.new()

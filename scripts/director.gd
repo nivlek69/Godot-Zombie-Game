@@ -36,6 +36,16 @@ const SOLO_PRICE := 0.75
 const SOLO_POINTS := 1.25
 const BOT_NAMES := ["Rosa", "Dex", "Mags"]
 const BOT_GUNS := ["rifle", "shotgun", "smg"]
+## Better guns for each AI teammate as the game gets harder: [from wave, gun].
+## (In story mode the chapter's difficulty counts as the wave.)
+const BOT_GUN_LADDER := [
+	[[1, "rifle"], [8, "lmg"]],                    # Rosa
+	[[1, "shotgun"], [6, "magnum"], [14, "lmg"]],  # Dex
+	[[1, "smg"], [4, "rifle"], [12, "lmg"]],       # Mags
+]
+const BOT_DAMAGE_START := 0.6   # AI damage compared to yours on wave 1...
+const BOT_DAMAGE_STEP := 0.03   # ...going up this much every wave...
+const BOT_DAMAGE_MAX := 0.9     # ...but never more than this, so you still matter
 const BOT_LOOKS := [
 	{"shirt": 2, "pants": 3, "skin": 2, "hat": "beanie", "face": "none", "back": "backpack"},
 	{"shirt": 5, "pants": 1, "skin": 4, "hat": "cap", "face": "bandana", "back": "none"},
@@ -81,6 +91,7 @@ var boss = null
 var step_elapsed := 0.0
 ## Testing only: finish every story objective after a few seconds.
 var debug_fast_story := false
+var debug_start_wave := 1   # testing: endless starts at this wave
 ## Single player: offline, self-revives, cheaper doors and perks, more points.
 var solo := false
 
@@ -109,6 +120,7 @@ func start_server(game_mode: String, start_chapter: int) -> void:
 	active = true
 	mode = game_mode
 	rng.randomize()
+	wave = maxi(debug_start_wave, 1) - 1
 	if mode == "story":
 		_begin_chapter(clampi(start_chapter, 0, Story.CHAPTERS.size() - 1))
 	print("[host] Game started: %s." % mode)
@@ -287,6 +299,7 @@ func _start_wave() -> void:
 		_event_all("announce", "WAVE %d" % wave)
 	_event_all("refill", wave)
 	_refill_grenades()
+	_upgrade_bots(wave)
 	_event_all("sound", "wave_start")
 	print("[host] Wave %d started: %d zombies." % [wave, to_spawn])
 
@@ -303,6 +316,7 @@ func _restart_endless() -> void:
 		_event(id, "reset", 0)
 		_event(id, "teleport", _spawn_spot(i))
 		i += 1
+	_upgrade_bots(1, false)
 	_event_all("announce", "New game. Get ready!")
 	print("[host] Restarted.")
 
@@ -319,6 +333,7 @@ func _begin_chapter(index: int) -> void:
 	items_left = []
 	boss = null
 	var ch: Dictionary = Story.CHAPTERS[chapter]
+	_upgrade_bots(int(ch["difficulty"]))
 	phase = "intro"
 	phase_left = Story.lines_duration(ch["intro"]) + 1.5
 	if debug_fast_story:
@@ -864,6 +879,29 @@ func add_bot(index: int) -> void:
 	players[id]["weapons"] = [BOT_GUNS[index]]
 	main.add_bot(id, index, _spawn_spot(players.size() - 1), BOT_LOOKS[index], BOT_GUNS[index])
 	print("[host] AI teammate %s added." % players[id]["name"])
+	var level := wave if mode == "endless" else int(Story.CHAPTERS[chapter]["difficulty"])
+	_upgrade_bots(maxi(level, 1), false)
+## Gives AI teammates the gun and damage that fit how far the game has got.
+func _upgrade_bots(level: int, announce := true) -> void:
+	for id in players:
+		var p = players[id]
+		if not p["bot"]:
+			continue
+		var index: int = (id - 1001) % BOT_GUN_LADDER.size()
+		var gun: String = BOT_GUN_LADDER[index][0][1]
+		for step in BOT_GUN_LADDER[index]:
+			if level >= step[0]:
+				gun = step[1]
+		p["dmg_mult"] = minf(BOT_DAMAGE_START + BOT_DAMAGE_STEP * (level - 1), BOT_DAMAGE_MAX)
+		var changed: bool = p["weapons"] != [gun]
+		p["weapons"] = [gun]
+		var brain = main.get_bot_brain(id)
+		if brain:
+			brain.set_gun(gun)
+		if changed and announce:
+			var who := str(p["name"]).replace(" (AI)", "")
+			_event_all("announce", "%s found a %s!" % [who, Weapons.DATA[gun]["name"]], 2.5)
+			print("[host] %s now has the %s (damage x%.2f)." % [p["name"], gun, p["dmg_mult"]])
 
 
 ## AI teammates shoot through here (no network needed).

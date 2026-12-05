@@ -28,8 +28,22 @@ Click **Play Solo** on the Play tab. Pick the game mode, and how many
   (never near you). If you go down they clear the zombies around you first,
   then revive you (straight away if you're about to bleed out). When only a
   few zombies are left and nobody can see them, they go and find them.
-  They do a bit less damage than you, so you still matter. They don't buy
-  things or level up.
+  They don't buy things or level up.
+- **Better guns as waves go up:** AI teammates find better guns as the game
+  gets harder, and hit a little harder each wave (from 60% of your damage on
+  wave 1 up to 90%, so you still matter). In story mode the chapter counts.
+
+  | Wave | Rosa | Dex | Mags |
+  | --- | --- | --- | --- |
+  | 1 | Assault Rifle | Shotgun | SMG |
+  | 4 | | | Assault Rifle |
+  | 6 | | Hand Cannon | |
+  | 8 | LMG | | |
+  | 12 | | | LMG |
+  | 14 | | LMG | |
+
+  Change `BOT_GUN_LADDER` at the top of `scripts/director.gd` to give them
+  other guns.
 - **Solo balance:** doors and perks cost 25% less and you earn 25% more points.
   Alone, waves have 20% fewer zombies. Each AI teammate adds a few more.
 
@@ -222,4 +236,4 @@ what they hit.
 
 For testing there are command-line options, e.g.
 `Godot_v4.7.2-stable_win64_console.exe --path . -- --host --bot --quit-after=30`
-(see the top of `main.gd`). `--solo=2` starts a solo game with 2 AI teammates. Add `--profile=test` so tests don't touch your real save.
+(see the top of `main.gd`). `--solo=2` starts a solo game with 2 AI teammates, `--start-wave=10` skips ahead. Add `--profile=test` so tests don't touch your real save.

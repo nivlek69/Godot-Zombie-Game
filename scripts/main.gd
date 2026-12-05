@@ -15,6 +15,7 @@ extends Node3D
 ##   --bot                your player shoots the nearest zombie by itself
 ##   --aim                hold right-click (aim down sights), for screenshots
 ##   --test-extras        (host) buys doors/guns/perks, uses power-ups, a grenade and the knife
+##   --start-wave=N       endless mode starts at wave N
 ##   --test-pause         (solo) opens the menu after 8 s and checks the game froze
 ##   --test-down          (solo) knocks you down after 6 s to test self-revive / AI revives
 ##   --quit-after=SECONDS close the game automatically
@@ -210,6 +211,12 @@ func _on_solo_pressed(mode: String, chapter: int, bots: int) -> void:
 		"" if bots == 0 else " with %d AI teammate%s" % [bots, "" if bots == 1 else "s"]), 5.0)
 
 
+## The brain driving AI teammate id, or null.
+func get_bot_brain(id: int):
+	var node = get_player_node(id)
+	return node.get_node_or_null("BotBrain") if node else null
+
+
 ## Puts an AI teammate in the world (solo only; no network).
 func add_bot(id: int, index: int, pos: Vector3, look: Dictionary, weapon: String) -> void:
 	var p := Player.new()
@@ -217,6 +224,7 @@ func add_bot(id: int, index: int, pos: Vector3, look: Dictionary, weapon: String
 	p.setup(id, pos, look, true)
 	players_root.add_child(p)
 	var brain := BotBrain.new()
+	brain.name = "BotBrain"
 	brain.setup(self, p, id, weapon, index)
 	p.add_child(brain)
 
@@ -560,6 +568,8 @@ func _read_command_line() -> void:
 			chapter = arg.get_slice("=", 1).to_int() - 1
 		elif arg.begins_with("--menu-tab="):
 			menu.tabs.current_tab = arg.get_slice("=", 1).to_int()
+		elif arg.begins_with("--start-wave="):
+			director.debug_start_wave = arg.get_slice("=", 1).to_int()
 		elif arg == "--fast-story":
 			director.debug_fast_story = true
 		elif arg == "--bot":
