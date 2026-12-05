@@ -1,7 +1,7 @@
 # Godot Zombie Game
 
 A co-op online first-person zombie shooter made with Godot 4.7.
-You and up to 7 friends hold out in an abandoned town at night against
+Play solo (with up to 3 AI teammates if you like), or with up to 7 friends, and hold out in an abandoned town at night against
 endless waves of zombies that keep getting harder. How far can you get?
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for what's built and what's planned.
@@ -12,11 +12,29 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for what's built and what's planned.
 2. Click **Import**, pick this folder's `project.godot`, then **Import & Edit**.
 3. Press **F5** (or the ▶ button at the top right) to play.
 
+## Playing solo
+
+Click **Play Solo** on the Play tab. Pick the game mode, and how many
+**AI teammates** (0 to 3) should come along. Nothing goes online.
+
+- **Esc really pauses** the game when you play solo.
+- **Self-revive:** if nobody can help you, you get back up on your own after
+  6 seconds. You can do this 3 times per game (3 more each story chapter).
+  The count is shown above your ammo.
+- **AI teammates** (Rosa, Dex and Mags) follow you, shoot zombies, and run over
+  to revive you when you go down. They do a bit less damage than you, so you
+  still matter. They don't buy things or level up.
+- **Solo balance:** doors and perks cost 25% less and you earn 25% more points.
+  Alone, waves have 20% fewer zombies. Each AI teammate adds a few more.
+
+To make the AI teammates better or worse, change the numbers at the top of
+scripts/bot_brain.gd (reaction time, aim, how fast they shoot).
+
 ## Playing with friends
 
 Everyone needs a copy of the game (this project, or an exported `.exe` later).
 
-- **Host:** type your name and click **Host a game**. The screen shows your
+- **Host:** type your name and click **Host online game**. The screen shows your
   address for friends to use.
 - **Join:** type the host's address in **Friend's address** and click **Join game**.
 
@@ -179,7 +197,8 @@ Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
 | `story.gd` | The story: chapters, objectives and radio lines |
 | `character_model.gd` | Builds a survivor from their chosen look (add new hats here) |
 | `network.gd` | Hosting/joining, and the controls (key bindings) |
-| `director.gd` | The host's game rules: story and endless modes, points, XP, health, reviving, crate, shop, power-ups, grenades, knife, shots |
+| `bot_brain.gd` | Drives an AI teammate in solo games: following, shooting, reviving |
+| `director.gd` | The host's game rules: solo and online, story and endless modes, points, XP, health, reviving, crate, shop, power-ups, grenades, knife, shots |
 | `player.gd` | A survivor: movement, camera, guns, ammo |
 | `zombie.gd` | A zombie: chasing, attacking, the zombie types |
 | `weapons.gd` | Stats for every gun (edit to rebalance) |
@@ -197,4 +216,4 @@ what they hit.
 
 For testing there are command-line options, e.g.
 `Godot_v4.7.2-stable_win64_console.exe --path . -- --host --bot --quit-after=30`
-(see the top of `main.gd`). Add `--profile=test` so tests don't touch your real save.
+(see the top of `main.gd`). `--solo=2` starts a solo game with 2 AI teammates. Add `--profile=test` so tests don't touch your real save.

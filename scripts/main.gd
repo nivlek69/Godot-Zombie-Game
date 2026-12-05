@@ -5,6 +5,7 @@ extends Node3D
 ##
 ## Testing from the command line (after "--"):
 ##   --host               host straight away
+##   --solo=N             play solo straight away with N AI teammates (0-3)
 ##   --story=N            host story mode from chapter N (1, 2, 3) instead of endless
 ##   --fast-story         story objectives finish by themselves (testing)
 ##   --join=ADDRESS       join straight away
@@ -14,6 +15,8 @@ extends Node3D
 ##   --bot                your player shoots the nearest zombie by itself
 ##   --aim                hold right-click (aim down sights), for screenshots
 ##   --test-extras        (host) buys doors/guns/perks, uses power-ups, a grenade and the knife
+##   --test-pause         (solo) opens the menu after 8 s and checks the game froze
+##   --test-down          (solo) knocks you down after 6 s to test self-revive / AI revives
 ##   --quit-after=SECONDS close the game automatically
 ##   --screenshot=FILE    save a picture of the screen just before quitting
 
@@ -26,6 +29,7 @@ const Menu = preload("res://scripts/menu.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Weapons = preload("res://scripts/weapons.gd")
 const Shop = preload("res://scripts/shop.gd")
+const BotBrain = preload("res://scripts/bot_brain.gd")
 
 var world: NavigationRegion3D
 var lamps: Array = []
@@ -39,7 +43,12 @@ var powerup_markers: Array = []
 var spectate_cam: Camera3D
 var spectate_index := 0
 var test_extras := false
+var test_down := false
+var test_pause := false
 var hold_aim := false
+var price_labels: Array = []
+## Playing alone, offline (Esc really pauses).
+var solo := false
 var players_root: Node3D
 var zombies_root: Node3D
 var effects_root: Node3D
@@ -72,12 +81,17 @@ func _ready() -> void:
 	environment = built["env"]
 	moon = built["moon"]
 	spinners = built["spinners"]
+	price_labels = built["price_labels"]
 	spectate_cam = Camera3D.new()
 	spectate_cam.fov = 75.0
 	add_child(spectate_cam)
 	players_root = _make_group_node("Players")
 	zombies_root = _make_group_node("Zombies")
 	effects_root = _make_group_node("Effects")
+	# Pausing (solo) stops the world but not the menus and HUD.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for n in [world, players_root, zombies_root, effects_root]:
+		n.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_build_beacon()
 
 	player_spawner = MultiplayerSpawner.new()
@@ -95,6 +109,7 @@ func _ready() -> void:
 	director = Director.new()
 	director.name = "Director"
 	director.main = self
+	director.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(director)
 
 	hud = Hud.new()
@@ -108,6 +123,7 @@ func _ready() -> void:
 	add_child(menu)
 	menu.host_pressed.connect(_on_host_pressed)
 	menu.join_pressed.connect(_on_join_pressed)
+	menu.solo_pressed.connect(_on_solo_pressed)
 	menu.settings_changed.connect(apply_graphics)
 	apply_graphics()
 	if Network.last_message != "":
@@ -170,6 +186,41 @@ func _on_host_pressed(mode: String, chapter: int) -> void:
 	hud.announce("You're hosting!\nFriends join: %s" % (", ".join(ips) if not ips.is_empty() else "your IP"), 5.0)
 
 
+## Single player: no network at all. AI teammates join if picked.
+func _on_solo_pressed(mode: String, chapter: int, bots: int) -> void:
+	solo = true
+	world.bake_navigation_mesh(false)
+	director.solo = true
+	director.start_server(mode, chapter)
+	director.add_player(1, Profile.server_summary(Weapons.DATA.keys()))
+	for i in clampi(bots, 0, 3):
+		director.add_bot(i)
+	for item in price_labels:
+		var d: Dictionary = item[2]
+		var cost: int = director.price(d["cost"])
+		item[0].text = WorldBuilder.door_text(d, cost) if item[1] == "door" else WorldBuilder.perk_text(d, cost)
+	_enter_game()
+	if test_extras:
+		get_tree().create_timer(9.0).timeout.connect(director.run_extras_test)
+	if test_down:
+		get_tree().create_timer(6.0).timeout.connect(director.run_down_test)
+	if test_pause:
+		get_tree().create_timer(8.0).timeout.connect(_run_pause_test)
+	hud.announce("SOLO%s\nDoors and perks are cheaper. You can get back up 3 times." % (
+		"" if bots == 0 else " with %d AI teammate%s" % [bots, "" if bots == 1 else "s"]), 5.0)
+
+
+## Puts an AI teammate in the world (solo only; no network).
+func add_bot(id: int, index: int, pos: Vector3, look: Dictionary, weapon: String) -> void:
+	var p := Player.new()
+	p.main = self
+	p.setup(id, pos, look, true)
+	players_root.add_child(p)
+	var brain := BotBrain.new()
+	brain.setup(self, p, id, weapon, index)
+	p.add_child(brain)
+
+
 func _on_join_pressed(address: String) -> void:
 	var err := Network.join_game(address)
 	if err != OK:
@@ -207,6 +258,7 @@ func _leave_game() -> void:
 
 
 func _reload() -> void:
+	get_tree().paused = false
 	Profile.save_profile()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().reload_current_scene()
@@ -218,7 +270,10 @@ func _set_menu_open(open: bool) -> void:
 	if multiplayer.is_server() and director.active:
 		var ips := Network.local_addresses()
 		info = "You are the host.\nFriends on your network join with: %s\nPort: %d" % [", ".join(ips), Network.DEFAULT_PORT]
-	hud.show_pause(open, info)
+	if solo:
+		get_tree().paused = open
+		info = "Paused."
+	hud.show_pause(open, info, solo)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
 
 
@@ -492,6 +547,7 @@ func _read_command_line() -> void:
 	var address := ""
 	var mode := "endless"
 	var chapter := 0
+	var solo_bots := 0
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--name="):
 			Profile.set_player_name(arg.get_slice("=", 1))
@@ -508,10 +564,18 @@ func _read_command_line() -> void:
 			director.debug_fast_story = true
 		elif arg == "--bot":
 			bot = true
+		elif arg.begins_with("--solo"):
+			action = "solo"
+			if arg.contains("="):
+				solo_bots = arg.get_slice("=", 1).to_int()
 		elif arg == "--aim":
 			hold_aim = true
 		elif arg == "--test-extras":
 			test_extras = true
+		elif arg == "--test-down":
+			test_down = true
+		elif arg == "--test-pause":
+			test_pause = true
 		elif arg == "--host":
 			action = "host"
 		elif arg.begins_with("--join="):
@@ -519,9 +583,29 @@ func _read_command_line() -> void:
 			address = arg.get_slice("=", 1)
 	if action == "host":
 		_on_host_pressed(mode, chapter)
+	elif action == "solo":
+		_on_solo_pressed(mode, chapter, solo_bots)
 	elif action == "join":
 		_on_join_pressed(address)
 
+
+## Test helper (--test-pause): opens the menu in solo and checks nothing moves.
+func _run_pause_test() -> void:
+	var before := _zombie_spots()
+	_set_menu_open(true)
+	await get_tree().create_timer(2.0, true).timeout
+	var during := _zombie_spots()
+	print("[test] paused=%s zombies=%d frozen=%s" % [get_tree().paused, before.size(), before == during or during.is_empty()])
+	_set_menu_open(false)
+	await get_tree().create_timer(2.0).timeout
+	print("[test] unpaused=%s moved=%s" % [not get_tree().paused, _zombie_spots() != during])
+
+
+func _zombie_spots() -> Array:
+	var out := []
+	for z in zombies_root.get_children():
+		out.append(z.global_position.snapped(Vector3.ONE * 0.01))
+	return out
 
 ## Test helper: aim at the nearest zombie and fire the pistol.
 func _bot_shoot(delta: float) -> void:
@@ -581,7 +665,7 @@ func _shop_prompt(player, me: Dictionary) -> String:
 	var d: Dictionary = item["data"]
 	match item["kind"]:
 		"door":
-			return "Press [E]: Open the %s (%d points)" % [d["name"], d["cost"]]
+			return "Press [E]: Open the %s (%d points)" % [d["name"], director.price(d["cost"])]
 		"wallbuy":
 			var gun_name: String = Weapons.DATA[d["weapon"]]["name"]
 			if d["weapon"] in player.owned:
@@ -590,7 +674,7 @@ func _shop_prompt(player, me: Dictionary) -> String:
 		"perk":
 			if d["id"] in me.get("perks", []):
 				return "You have %s" % d["name"]
-			return "Press [E]: %s perk, %s (%d points)" % [d["name"], d["info"], d["cost"]]
+			return "Press [E]: %s perk, %s (%d points)" % [d["name"], d["info"], director.price(d["cost"])]
 	return ""
 
 

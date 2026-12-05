@@ -55,6 +55,13 @@ The work is split into milestones. Each one ends with a game you can play.
 - ✅ Power-ups dropped by zombies (double points, insta-kill, max ammo, nuke)
 - ✅ Watch a teammate when you're out
 
+## Single player ✅
+
+- **Play Solo** button: play offline, and Esc really pauses
+- Self-revive 3 times per game when nobody can help you
+- 0 to 3 AI teammates who follow you, shoot zombies and revive you
+- Solo balance: cheaper doors and perks, more points, smaller waves when alone
+
 ## Milestone 4: more enemies and surprises
 
 - New zombie types: Spitter (ranged acid), Exploder, Crawler, Screamer

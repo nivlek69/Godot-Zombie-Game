@@ -90,7 +90,8 @@ var held_muzzle: Node3D
 
 ## Called right after creation, on every computer, before the player
 ## enters the scene.
-func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
+## is_bot: an AI teammate (solo only): no network syncing, driven by bot_brain.gd.
+func setup(id: int, pos: Vector3, player_look: Dictionary, is_bot: bool = false) -> void:
 	peer_id = id
 	look = player_look
 	name = str(id)
@@ -154,6 +155,8 @@ func setup(id: int, pos: Vector3, player_look: Dictionary) -> void:
 	Fx.add_mesh(knife, Fx.box(Vector3(0.07, 0.09, 0.08)), Color(0.87, 0.68, 0.53), Vector3(0, -0.02, 0.06))
 	for mi in knife.get_children():
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if is_bot:
+		return
 	# What gets sent to everyone else
 	var sync := MultiplayerSynchronizer.new()
 	sync.name = "Sync"

@@ -44,6 +44,16 @@ a teammate when you're out. See "Spending points in a run" in the README.
 Ideas to build on it later: a gun upgrade station (spend lots of points to
 power up a gun), barricades zombies break through, and more perks.
 
+## Single player ✅ done
+
+A **Play Solo** button (no hosting), a real pause, self-revives, 0 to 3 AI
+teammates, and solo balance (fewer zombies, cheaper doors and perks, more
+points). See "Playing solo" in the README.
+
+Ideas to build on it later: let AI teammates pick up better guns and buy
+perks, give each one a personality (one rushes in, one hangs back), and add
+simple commands like "hold here" / "follow me".
+
 ## 4. More enemies and story
 
 - **New zombie types**: Crawler (low, hard to hit), Spitter (ranged acid),

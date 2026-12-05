@@ -19,6 +19,7 @@ const SPEAKER_COLORS := {
 
 var pause_panel: Control
 var pause_info: Label
+var pause_note: Label
 
 var game: Control
 var wave_label: Label
@@ -93,8 +94,9 @@ func _process(delta: float) -> void:
 
 # ================================================================ called by main.gd
 
-func show_pause(on: bool, info: String = "") -> void:
+func show_pause(on: bool, info: String = "", paused: bool = false) -> void:
 	pause_panel.visible = on
+	pause_note.text = "(Solo: the game is paused)" if paused else "(The game keeps going while this is open!)"
 	pause_info.text = info
 
 
@@ -166,6 +168,8 @@ func update_game(state: Dictionary, me: Dictionary, gun: Dictionary, prompt: Str
 		ammo_label.text = "RELOADING" if gun["reloading"] else "%d / %d" % [gun["mag"], gun["reserve"]]
 		ammo_label.modulate = DANGER if gun["mag"] == 0 else Color.WHITE
 		gear_label.text = "Grenades: %d [G]     Knife [V]" % int(me.get("grenades", 0))
+		if state.get("solo", false):
+			gear_label.text = "Self-revives: %d     " % int(me.get("self_revives", 0)) + gear_label.text
 
 	var perk_names := []
 	for id in me.get("perks", []):
@@ -185,7 +189,11 @@ func update_game(state: Dictionary, me: Dictionary, gun: Dictionary, prompt: Str
 			down_label.text += "\nWatching %s  (click to switch)" % spectating
 	elif me.get("downed", false):
 		var revive: float = me.get("revive", 0.0)
-		if revive > 0.0:
+		if me.get("self_reviving", false):
+			var after := int(me.get("self_revives", 1)) - 1
+			down_label.text = "YOU'RE DOWN!\nGetting back up... %d%%   (%d self-revive%s left after this)" % [
+				int(revive * 100.0), after, "" if after == 1 else "s"]
+		elif revive > 0.0:
 			down_label.text = "Being revived... %d%%" % int(revive * 100.0)
 		else:
 			down_label.text = "YOU'RE DOWN!\nA teammate can revive you (hold E).  %d s left" % ceili(me.get("bleed", 0.0))
@@ -410,9 +418,9 @@ func _build_pause() -> void:
 	var title := _make_label(40)
 	title.text = "MENU"
 	box.add_child(title)
-	var note := _make_label(15)
-	note.text = "(The game keeps going while this is open!)"
-	box.add_child(note)
+	pause_note = _make_label(15)
+	pause_note.text = "(The game keeps going while this is open!)"
+	box.add_child(pause_note)
 	pause_info = _make_label(17)
 	pause_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(pause_info)

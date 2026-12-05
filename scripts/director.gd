@@ -29,7 +29,18 @@ const GRENADE_FUSE := 1.6
 const GRENADE_RADIUS := 6.0
 const KNIFE_DAMAGE := 150.0
 const KNIFE_RANGE := 2.4
-
+# Solo play
+const SELF_REVIVES := 3
+const SELF_REVIVE_TIME := 6.0
+const SOLO_PRICE := 0.75
+const SOLO_POINTS := 1.25
+const BOT_NAMES := ["Rosa", "Dex", "Mags"]
+const BOT_GUNS := ["rifle", "shotgun", "smg"]
+const BOT_LOOKS := [
+	{"shirt": 2, "pants": 3, "skin": 2, "hat": "beanie", "face": "none", "back": "backpack"},
+	{"shirt": 5, "pants": 1, "skin": 4, "hat": "cap", "face": "bandana", "back": "none"},
+	{"shirt": 9, "pants": 2, "skin": 0, "hat": "helmet", "face": "glasses", "back": "radio"},
+]
 # XP rewards
 const XP_KILL := 10
 const XP_HEADSHOT_BONUS := 5
@@ -70,6 +81,8 @@ var boss = null
 var step_elapsed := 0.0
 ## Testing only: finish every story objective after a few seconds.
 var debug_fast_story := false
+## Single player: offline, self-revives, cheaper doors and perks, more points.
+var solo := false
 
 # shop, power-ups
 var open_doors := []
@@ -139,6 +152,10 @@ func _new_player(info: Dictionary) -> Dictionary:
 		"hp": max_hp,
 		"perks": [],
 		"grenades": Shop.GRENADES_PER_REFILL,
+		"bot": bool(info.get("bot", false)),
+		"dmg_mult": clampf(float(info.get("dmg_mult", 1.0)), 0.1, 1.0),
+		"self_revives": SELF_REVIVES if (solo and not info.get("bot", false)) else 0,
+		"self_reviving": false,
 		"points": START_POINTS + clampi(int(info.get("start_bonus", 0)), 0, 1000),
 		"kills": 0,
 		"downed": false, "dead": false, "bleed": 0.0, "revive": 0.0,
@@ -185,6 +202,7 @@ func _update_players(delta: float) -> void:
 			p["bleed"] -= delta
 			var reviver := _reviver_for(id)
 			if reviver != -1:
+				p["self_reviving"] = false
 				var speed := clampf(float(players[reviver]["info"].get("revive_mult", 1.0)), 1.0, 2.0)
 				p["revive"] += delta * speed / REVIVE_TIME
 				if p["revive"] >= 1.0:
@@ -195,8 +213,23 @@ func _update_players(delta: float) -> void:
 					_give_xp(reviver, XP_REVIVE, "")
 					_event_all("announce", "%s revived %s" % [players[reviver]["name"], p["name"]])
 					_event_all("sound", "revive")
+			elif p["self_revives"] > 0:
+				# Playing solo: get back up on your own (slower than a teammate).
+				p["self_reviving"] = true
+				p["revive"] += delta / SELF_REVIVE_TIME
+				if p["revive"] >= 1.0:
+					p["self_revives"] -= 1
+					p["downed"] = false
+					p["self_reviving"] = false
+					p["revive"] = 0.0
+					p["hp"] = p["max_hp"] * 0.5
+					var left: int = p["self_revives"]
+					_event_all("announce", "Back on your feet!\n%d self-revive%s left" % [left, "" if left == 1 else "s"], 3.0)
+					_event_all("sound", "revive")
 			else:
 				p["revive"] = 0.0
+			if not p["downed"]:
+				p["self_reviving"] = false
 			if p["downed"] and p["bleed"] <= 0.0:
 				p["downed"] = false
 				p["dead"] = true
@@ -245,7 +278,7 @@ func _update_waves(delta: float) -> void:
 
 func _start_wave() -> void:
 	wave += 1
-	to_spawn = int((5 + wave * 3) * (1.0 + 0.5 * (players.size() - 1)))
+	to_spawn = int((5 + wave * 3) * _crowd_factor())
 	spawn_timer = 0.0
 	_respawn_dead()
 	if wave % 5 == 0:
@@ -277,6 +310,9 @@ func _restart_endless() -> void:
 # ================================================================ story mode
 
 func _begin_chapter(index: int) -> void:
+	for id in players:
+		if solo and not players[id]["bot"]:
+			players[id]["self_revives"] = maxi(players[id]["self_revives"], SELF_REVIVES)
 	chapter = index
 	step_index = -1
 	step = {}
@@ -339,9 +375,9 @@ func _setup_step() -> void:
 	_event_all("refill", 0)
 	_refill_grenades()
 	if step["type"] == "boss":
-		var count := players.size()
+		var count := _crowd_factor()
 		boss = _spawn_zombie(step["boss"], Story.CHAPTERS[chapter]["difficulty"], step["pos"],
-			1.0 + 0.6 * (count - 1), step["name"])
+			1.0 + 0.6 * (count - 1.0), step["name"])
 	if step.has("say"):
 		_event_all("dialogue", step["say"])
 	_event_all("objective", step["text"])
@@ -382,13 +418,13 @@ func _step_done(delta: float) -> bool:
 
 
 func _story_spawning(delta: float) -> void:
-	var count := players.size()
-	var most := int(step.get("max", 10)) + 4 * (count - 1)
+	var count := _crowd_factor()
+	var most := int(step.get("max", 10) + 4.0 * (count - 1.0))
 	spawn_timer -= delta
 	if spawn_timer <= 0.0 and _zombies_alive() < most:
 		var difficulty: int = Story.CHAPTERS[chapter]["difficulty"]
 		_spawn_zombie(_pick_kind(difficulty), difficulty)
-		spawn_timer = float(step.get("pressure", 2.0)) / (1.0 + 0.35 * (count - 1))
+		spawn_timer = float(step.get("pressure", 2.0)) / (1.0 + 0.35 * (count - 1.0))
 
 
 func _chapter_complete() -> void:
@@ -568,7 +604,8 @@ func _check_game_over() -> void:
 	if players.is_empty() or game_over_left >= 0.0:
 		return
 	for id in players:
-		if not players[id]["downed"] and not players[id]["dead"]:
+		var p = players[id]
+		if not p["dead"] and (not p["downed"] or p["self_revives"] > 0):
 			return
 	game_over_left = GAME_OVER_TIME
 	_event_all("sound", "game_over")
@@ -627,9 +664,11 @@ func _build_state() -> Dictionary:
 			"kills": p["kills"], "downed": p["downed"], "dead": p["dead"],
 			"revive": p["revive"], "bleed": p["bleed"],
 			"perks": p["perks"].duplicate(), "grenades": p["grenades"],
+			"bot": p["bot"], "self_revives": p["self_revives"], "self_reviving": p["self_reviving"],
 		}
 	var s := {
 		"mode": mode,
+		"solo": solo,
 		"game_over": game_over_left >= 0.0,
 		"zombies_left": _zombies_alive(),
 		"players": ps,
@@ -661,6 +700,9 @@ func _sender() -> int:
 
 
 func _event(id: int, kind: String, value) -> void:
+	if players.has(id) and players[id]["bot"]:
+		_bot_event(id, kind, value)
+		return
 	client_event.rpc_id(id, kind, value)
 
 
@@ -681,8 +723,8 @@ func register_player(info: Dictionary) -> void:
 	add_player(_sender(), info)
 
 
-@rpc("any_peer", "call_local", "reliable")
 ## aiming: the player is aiming down the sights (bullets spread less).
+@rpc("any_peer", "call_local", "reliable")
 func request_shoot(origin: Vector3, aim: Vector3, weapon: String, aiming: bool) -> void:
 	if not active or not Weapons.DATA.has(weapon):
 		return
@@ -694,6 +736,12 @@ func request_shoot(origin: Vector3, aim: Vector3, weapon: String, aiming: bool) 
 		return
 	if p["downed"] and weapon != "pistol":
 		return
+	_fire(id, origin, aim, weapon, aiming)
+
+
+## Works out what a shot hit (for players and AI teammates).
+func _fire(id: int, origin: Vector3, aim: Vector3, weapon: String, aiming: bool) -> void:
+	var p = players[id]
 	var shooter = main.get_player_node(id)
 	if shooter == null:
 		return
@@ -721,7 +769,7 @@ func request_shoot(origin: Vector3, aim: Vector3, weapon: String, aiming: bool) 
 			var z = hit["collider"]
 			if z != null and z.is_in_group("zombies") and not z.dead:
 				var headshot: bool = z.is_headshot(end)
-				var dmg := float(d["damage"]) * gun_mult * (2.0 if headshot else 1.0)
+				var dmg := float(d["damage"]) * gun_mult * float(p["dmg_mult"]) * (2.0 if headshot else 1.0)
 				kind = _hurt_zombie(id, z, dmg, headshot, weapon)
 		ends.append(end)
 		kinds.append(kind)
@@ -776,7 +824,63 @@ func set_interact(held: bool) -> void:
 
 ## Points go through here so Double Points works everywhere.
 func _add_points(p: Dictionary, amount: int) -> void:
-	p["points"] += amount * (2 if double_left > 0.0 else 1)
+	var gain := float(amount) * (2.0 if double_left > 0.0 else 1.0) * (SOLO_POINTS if solo else 1.0)
+	p["points"] += int(round(gain))
+
+
+## Door and perk prices (cheaper when playing solo).
+func price(cost: int) -> int:
+	if not solo:
+		return cost
+	return int(round(cost * SOLO_PRICE / 50.0)) * 50
+
+
+## How many zombies to send, compared to one player. AI teammates count
+## for less than real players; solo without teammates gets fewer.
+func _crowd_factor() -> float:
+	var humans := 0
+	var bots := 0
+	for id in players:
+		if players[id]["bot"]:
+			bots += 1
+		else:
+			humans += 1
+	var factor := 1.0 + 0.5 * maxi(humans - 1, 0) + 0.3 * bots
+	if solo and bots == 0:
+		factor *= 0.8
+	return factor
+
+
+# ================================================================ AI teammates (solo only)
+
+## Adds AI teammate number `index` (0, 1 or 2).
+func add_bot(index: int) -> void:
+	var id := 1001 + index
+	var info := {
+		"name": "%s (AI)" % BOT_NAMES[index], "look": BOT_LOOKS[index],
+		"bot": true, "dmg_mult": 0.6,
+	}
+	players[id] = _new_player(info)
+	players[id]["weapons"] = [BOT_GUNS[index]]
+	main.add_bot(id, index, _spawn_spot(players.size() - 1), BOT_LOOKS[index], BOT_GUNS[index])
+	print("[host] AI teammate %s added." % players[id]["name"])
+
+
+## AI teammates shoot through here (no network needed).
+func bot_shoot(id: int, origin: Vector3, aim: Vector3, weapon: String) -> void:
+	if not active or not players.has(id):
+		return
+	var p = players[id]
+	if p["dead"] or p["downed"]:
+		return
+	_fire(id, origin, aim, weapon, false)
+
+
+## Messages meant for one player, when that player is an AI teammate.
+func _bot_event(id: int, kind: String, value) -> void:
+	var node = main.get_player_node(id)
+	if node and kind == "teleport":
+		node.teleport(value)
 
 
 ## Takes points if the player has enough. Tells them if they don't.
@@ -809,7 +913,7 @@ func _hurt_zombie(id: int, z, dmg: float, headshot: bool, weapon: String) -> int
 
 
 func _buy_door(id: int, d: Dictionary) -> void:
-	if d["id"] in open_doors or not _spend(id, d["cost"]):
+	if d["id"] in open_doors or not _spend(id, price(d["cost"])):
 		return
 	open_doors.append(d["id"])
 	_apply_doors()
@@ -845,7 +949,7 @@ func _buy_perk(id: int, pk: Dictionary) -> void:
 	if pk["id"] in p["perks"]:
 		_event(id, "announce", "You already have %s" % pk["name"])
 		return
-	if not _spend(id, pk["cost"]):
+	if not _spend(id, price(pk["cost"])):
 		return
 	p["perks"].append(pk["id"])
 	if pk["id"] == "iron_hide":
@@ -1026,6 +1130,23 @@ func request_melee(origin: Vector3, aim: Vector3) -> void:
 
 
 # ================================================================ test helper
+
+## Testing only (--test-down): knocks player 1 down and prints how they get up.
+func run_down_test() -> void:
+	if not players.has(1):
+		return
+	var p = players[1]
+	print("[test] downing player 1 (self-revives=%d)" % p["self_revives"])
+	damage_player(1, 9999.0)
+	for i in 12:
+		await get_tree().create_timer(1.0).timeout
+		if not players.has(1):
+			return
+		print("[test] t=%d downed=%s revive=%.2f self_reviving=%s self_revives=%d hp=%d game_over=%s" % [
+				i + 1, p["downed"], p["revive"], p["self_reviving"], p["self_revives"], p["hp"], game_over_left >= 0.0])
+		if not p["downed"]:
+			return
+
 
 ## Testing only (--test-extras): buys everything with free points and uses
 ## every new feature, printing what happened.

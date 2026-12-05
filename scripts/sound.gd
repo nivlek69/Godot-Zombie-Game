@@ -23,6 +23,7 @@ var active_3d := 0
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS # music keeps going when solo play is paused
 	_setup_buses()
 	var dir := DirAccess.open("res://audio")
 	if dir:

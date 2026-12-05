@@ -207,19 +207,22 @@ static func build(parent: Node3D) -> Dictionary:
 
 	var shop := _build_shop(region)
 	return {"region": region, "lamps": lamps, "blinkers": blinkers,
-		"doors": shop["doors"], "spinners": shop["spinners"], "env": env, "moon": moon}
+		"doors": shop["doors"], "spinners": shop["spinners"], "env": env, "moon": moon,
+		"price_labels": shop["price_labels"]}
 
 
 ## Doors, gun pedestals and perk machines (see shop.gd).
 static func _build_shop(region: Node3D) -> Dictionary:
 	var doors := {}
+	var price_labels := []
 	for d in Shop.DOORS:
 		var size: Vector3 = d["size"]
 		var door := solid_box(region, d["pos"] + Vector3(0, size.y / 2.0, 0), size, Color(0.3, 0.2, 0.12))
 		for i in 4:
 			Fx.add_mesh(door, Fx.box(Vector3(size.x, 0.15, size.z + 0.1)), Color(0.2, 0.2, 0.22), Vector3(0, -1.8 + i * 1.2, 0))
 		for side in [-1.0, 1.0]:
-			var label := _label("%s\n[E]  %d points" % [d["name"].to_upper(), d["cost"]], Color(1.0, 0.85, 0.5))
+			var label := _label(door_text(d, d["cost"]), Color(1.0, 0.85, 0.5))
+			price_labels.append([label, "door", d])
 			label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 			label.position = Vector3(0, 0.6, side * (size.z / 2.0 + 0.06))
 			label.rotation.y = 0.0 if side > 0 else PI
@@ -252,10 +255,19 @@ static func _build_shop(region: Node3D) -> Dictionary:
 		glow.omni_range = 4.0
 		glow.position = Vector3(0, 0.5, 0)
 		machine.add_child(glow)
-		var label := _label("%s\n%s\n[E]  %d points" % [pk["name"].to_upper(), pk["info"], pk["cost"]], col.lightened(0.4))
+		var label := _label(perk_text(pk, pk["cost"]), col.lightened(0.4))
+		price_labels.append([label, "perk", pk])
 		label.position = Vector3(0, 1.6, 0)
 		machine.add_child(label)
-	return {"doors": doors, "spinners": spinners}
+	return {"doors": doors, "spinners": spinners, "price_labels": price_labels}
+
+
+static func door_text(d: Dictionary, cost: int) -> String:
+	return "%s\n[E]  %d points" % [d["name"].to_upper(), cost]
+
+
+static func perk_text(pk: Dictionary, cost: int) -> String:
+	return "%s\n%s\n[E]  %d points" % [pk["name"].to_upper(), pk["info"], cost]
 
 
 static func _label(text: String, color: Color) -> Label3D:

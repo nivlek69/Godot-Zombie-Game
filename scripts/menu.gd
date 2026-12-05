@@ -6,6 +6,7 @@ extends CanvasLayer
 
 signal host_pressed(mode: String, chapter: int)
 signal join_pressed(address: String)
+signal solo_pressed(mode: String, chapter: int, bots: int)
 signal settings_changed
 
 const CharacterModel = preload("res://scripts/character_model.gd")
@@ -21,6 +22,7 @@ var tabs: TabContainer
 # Play tab
 var name_edit: LineEdit
 var mode_select: OptionButton
+var bots_select: OptionButton
 var address_edit: LineEdit
 var status_label: Label
 var level_label: Label
@@ -119,12 +121,25 @@ func _build_play_tab() -> void:
 	name_edit.text_changed.connect(func(t): Profile.set_player_name(t))
 	box.add_child(name_edit)
 
-	box.add_child(_label("Game mode (when you host)", 18, HORIZONTAL_ALIGNMENT_LEFT))
+	box.add_child(_label("Game mode (for solo, or when you host)", 18, HORIZONTAL_ALIGNMENT_LEFT))
 	mode_select = OptionButton.new()
 	box.add_child(mode_select)
-	var host_button := _button("Host a game")
+	var start_row := HBoxContainer.new()
+	start_row.add_theme_constant_override("separation", 10)
+	var solo_button := _button("Play Solo")
+	solo_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	solo_button.pressed.connect(_on_solo)
+	start_row.add_child(solo_button)
+	bots_select = OptionButton.new()
+	for n in 4:
+		bots_select.add_item("No AI teammates" if n == 0 else "%d AI teammate%s" % [n, "" if n == 1 else "s"], n)
+	bots_select.select(1)
+	start_row.add_child(bots_select)
+	var host_button := _button("Host online game")
+	host_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	host_button.pressed.connect(_on_host)
-	box.add_child(host_button)
+	start_row.add_child(host_button)
+	box.add_child(start_row)
 
 	box.add_child(_label("Friend's address (to join their game; they pick the mode)", 18, HORIZONTAL_ALIGNMENT_LEFT))
 	address_edit = LineEdit.new()
@@ -140,7 +155,7 @@ func _build_play_tab() -> void:
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(status_label)
 
-	var controls := _label("WASD move · Shift sprint · Space jump · Mouse aim/shoot · R reload · 1-6 / wheel switch gun · E crate / hold to revive · Tab scores · Esc menu", 14)
+	var controls := _label("WASD move · Shift sprint · Space jump · Left click shoot · Right click aim · R reload · 1-6 / wheel switch gun · G grenade · V knife · E buy / hold to revive · Tab scores · Esc menu", 14)
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	controls.modulate = Color(1, 1, 1, 0.6)
 	box.add_child(controls)
@@ -164,6 +179,15 @@ func _fill_mode_select() -> void:
 		mode_select.select(keep)
 	else:
 		mode_select.select(0)
+
+
+func _on_solo() -> void:
+	var choice := mode_select.get_selected_id()
+	var bots := bots_select.get_selected_id()
+	if choice <= 0:
+		solo_pressed.emit("endless", 0, bots)
+	else:
+		solo_pressed.emit("story", choice - 1, bots)
 
 
 func _on_host() -> void:
