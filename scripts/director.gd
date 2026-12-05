@@ -867,13 +867,22 @@ func add_bot(index: int) -> void:
 
 
 ## AI teammates shoot through here (no network needed).
-func bot_shoot(id: int, origin: Vector3, aim: Vector3, weapon: String) -> void:
+func bot_shoot(id: int, origin: Vector3, aim: Vector3, weapon: String, aiming: bool = false) -> void:
 	if not active or not players.has(id):
 		return
 	var p = players[id]
 	if p["dead"] or p["downed"]:
 		return
-	_fire(id, origin, aim, weapon, false)
+	_fire(id, origin, aim, weapon, aiming)
+
+## AI teammates throw grenades through here.
+func bot_grenade(id: int, origin: Vector3, aim: Vector3) -> void:
+	_throw_grenade(id, origin, aim)
+
+
+## AI teammates use the knife through here.
+func bot_melee(id: int, origin: Vector3, aim: Vector3) -> void:
+	_melee(id, origin, aim)
 
 
 ## Messages meant for one player, when that player is an AI teammate.
@@ -1036,10 +1045,12 @@ func _apply_powerup(kind: String, id: int) -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func request_grenade(origin: Vector3, aim: Vector3) -> void:
-	if not active:
-		return
-	var id := _sender()
-	if not players.has(id):
+	_throw_grenade(_sender(), origin, aim)
+
+
+## Throws a grenade for player id (real players and AI teammates).
+func _throw_grenade(id: int, origin: Vector3, aim: Vector3) -> void:
+	if not active or not players.has(id):
 		return
 	var p = players[id]
 	var thrower = main.get_player_node(id)
@@ -1095,10 +1106,12 @@ func _explode(id: int, pos: Vector3) -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func request_melee(origin: Vector3, aim: Vector3) -> void:
-	if not active:
-		return
-	var id := _sender()
-	if not players.has(id):
+	_melee(_sender(), origin, aim)
+
+
+## A knife swing for player id (real players and AI teammates).
+func _melee(id: int, _origin: Vector3, aim: Vector3) -> void:
+	if not active or not players.has(id):
 		return
 	var p = players[id]
 	var node = main.get_player_node(id)

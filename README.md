@@ -21,9 +21,15 @@ Click **Play Solo** on the Play tab. Pick the game mode, and how many
 - **Self-revive:** if nobody can help you, you get back up on your own after
   6 seconds. You can do this 3 times per game (3 more each story chapter).
   The count is shown above your ammo.
-- **AI teammates** (Rosa, Dex and Mags) follow you, shoot zombies, and run over
-  to revive you when you go down. They do a bit less damage than you, so you
-  still matter. They don't buy things or level up.
+- **AI teammates** (Rosa, Dex and Mags) follow you and fight like a decent
+  player: they shoot the zombies closest to you first, spread their fire
+  instead of all shooting the same zombie, aim for the head, reload when it's
+  quiet, knife zombies that get too close and throw grenades into big crowds
+  (never near you). If you go down they clear the zombies around you first,
+  then revive you (straight away if you're about to bleed out). When only a
+  few zombies are left and nobody can see them, they go and find them.
+  They do a bit less damage than you, so you still matter. They don't buy
+  things or level up.
 - **Solo balance:** doors and perks cost 25% less and you earn 25% more points.
   Alone, waves have 20% fewer zombies. Each AI teammate adds a few more.
 

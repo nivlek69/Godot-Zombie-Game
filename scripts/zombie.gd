@@ -58,6 +58,10 @@ var net_pos := Vector3.ZERO
 var net_rot := 0.0
 var attack_cooldown := 0.8
 var repath_time := 0.0
+var stuck_time := 0.0      # walking into a wall without getting anywhere
+var unstick_left := 0.0
+var unstick_dir := Vector3.ZERO
+var unstick_side := 1.0
 var flinch := 0.0
 var age := 0.0
 var anim_time := 0.0
@@ -281,10 +285,25 @@ func _physics_process(delta: float) -> void:
 			move_dir = flat
 		move_dir = move_dir.normalized()
 
+	# Caught on a corner? Side-step for a moment, then try the path again.
+	if unstick_left > 0.0:
+		unstick_left -= delta
+		move_dir = (move_dir * 0.3 + unstick_dir).normalized()
 	var current_speed := speed * (0.3 if flinch > 0.0 else 1.0)
 	velocity.x = move_dir.x * current_speed
 	velocity.z = move_dir.z * current_speed
+	var before := global_position
 	move_and_slide()
+	if move_dir.length() > 0.1 and flinch <= 0.0 and before.distance_to(global_position) < current_speed * delta * 0.2:
+		stuck_time += delta
+		if stuck_time > 0.5:
+			stuck_time = 0.0
+			unstick_side = -unstick_side
+			unstick_dir = move_dir.cross(Vector3.UP).normalized() * unstick_side
+			unstick_left = 0.6
+			repath_time = 0.0
+	else:
+		stuck_time = maxf(stuck_time - delta, 0.0)
 
 	var look := move_dir if move_dir.length() > 0.1 else flat.normalized()
 	if look.length() > 0.1:
