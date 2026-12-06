@@ -155,7 +155,7 @@ func _build_play_tab() -> void:
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(status_label)
 
-	var controls := _label("WASD move · Shift sprint · Space jump · Left click shoot · Right click aim · R reload · 1-6 / wheel switch gun · G grenade · V knife · E buy / hold to revive · Tab scores · Esc menu", 14)
+	var controls := _label("WASD move · Shift sprint · Space jump · Left click shoot · Right click aim · R reload · 1-6 / wheel switch gun · G grenade · V knife · F flashlight · E buy / hold to revive · Tab scores · Esc menu", 14)
 	controls.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	controls.modulate = Color(1, 1, 1, 0.6)
 	box.add_child(controls)
@@ -394,7 +394,7 @@ func _build_settings_tab() -> void:
 	var quality_row := VBoxContainer.new()
 	quality_row.add_child(_label("Graphics quality (lower it if the game is slow)", 18, HORIZONTAL_ALIGNMENT_LEFT))
 	var quality := OptionButton.new()
-	for q in ["Low: no shadows from lamps, lower resolution", "Medium: moon shadows only", "High: all shadows, smoother edges"]:
+	for q in ["Low: no shadows from lamps, lower resolution", "Medium: moon shadows, fog light beams", "High: all soft shadows, reflections, smooth edges", "Ultra: plus light bouncing around the town (needs a strong PC)"]:
 		quality.add_item(q)
 	quality.select(int(Profile.settings.get("quality", 2.0)))
 	quality.item_selected.connect(func(index: int) -> void:

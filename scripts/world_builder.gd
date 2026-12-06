@@ -6,6 +6,7 @@ extends RefCounted
 ## Everything is a plain box for now. Every computer builds the same map,
 ## so it doesn't need to be sent over the network.
 
+const Surfaces = preload("res://scripts/surfaces.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Story = preload("res://scripts/story.gd")
 const Shop = preload("res://scripts/shop.gd")
@@ -29,7 +30,19 @@ const HOUSE := Color(0.28, 0.24, 0.21)
 const CAR := Color(0.25, 0.08, 0.07)
 const CRATE := Color(0.35, 0.27, 0.16)
 const STONE := Color(0.38, 0.38, 0.4)
+const GROUND := Color(0.1, 0.1, 0.11)
 
+## Which realistic surface (surfaces.gd) each block colour gets.
+## Colours not listed here keep a plain look.
+const SURFACE_FOR := {
+	WALL: "concrete", HOUSE: "plaster", CAR: "paint", CRATE: "wood", STONE: "stone",
+	GROUND: "asphalt", Color(0.11, 0.12, 0.1): "dirt", Color(0.12, 0.11, 0.11): "asphalt",
+	Color(0.12, 0.16, 0.25): "paint", Color(0.2, 0.2, 0.18): "paint",
+	Color(0.33, 0.31, 0.3): "stone", Color(0.6, 0.62, 0.6): "plaster",
+	Color(0.85, 0.85, 0.82): "metal", Color(0.3, 0.2, 0.12): "wood",
+	Color(0.15, 0.15, 0.15): "metal", Color(0.2, 0.2, 0.22): "metal",
+	Color(0.35, 0.3, 0.12): "metal", Color(0.3, 0.3, 0.32): "metal",
+}
 ## [center, size, colour] for every solid block.
 const BLOCKS := [
 	# Outer walls
@@ -118,7 +131,7 @@ static func build(parent: Node3D) -> Dictionary:
 	parent.add_child(region)
 
 	# Ground
-	solid_box(region, Vector3(0, -0.5, 0), Vector3(80, 1, 80), Color(0.1, 0.1, 0.11))
+	solid_box(region, Vector3(0, -0.5, 0), Vector3(80, 1, 80), GROUND)
 	solid_box(region, Vector3(0, -0.5, -46), Vector3(26, 1, 18), Color(0.11, 0.12, 0.1))
 	solid_box(region, Vector3(0, -0.5, 46), Vector3(26, 1, 18), Color(0.12, 0.11, 0.11))
 	for b in BLOCKS:
@@ -151,8 +164,14 @@ static func build(parent: Node3D) -> Dictionary:
 		var light := OmniLight3D.new()
 		light.light_color = Color(1.0, 0.65, 0.3)
 		light.light_energy = 2.0
-		light.omni_range = 13.0
+		light.omni_range = 14.0
 		light.shadow_enabled = true
+		light.light_size = 0.12            # soft shadow edges
+		light.light_volumetric_fog_energy = 1.6 # shines through the fog
+		light.shadow_bias = 0.05
+		light.distance_fade_enabled = true  # far lamps switch off to save work
+		light.distance_fade_begin = 55.0
+		light.distance_fade_length = 10.0
 		light.position = Vector3(0, 2.1, 0)
 		post.add_child(light)
 		lamps.append(light)
@@ -183,17 +202,58 @@ static func build(parent: Node3D) -> Dictionary:
 	region.add_child(gate_label)
 
 	# Night sky, fog and moonlight
+	# (main.gd's apply_graphics() switches the costly parts on or off
+	# depending on the graphics quality setting.)
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.015, 0.02, 0.035)
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.008, 0.012, 0.025)
+	sky_mat.sky_horizon_color = Color(0.05, 0.055, 0.07) # faint glow of a town on the horizon
+	sky_mat.ground_bottom_color = Color(0.01, 0.01, 0.012)
+	sky_mat.ground_horizon_color = Color(0.05, 0.055, 0.07)
+	sky_mat.sun_angle_max = 2.0 # the moon shows as a small soft disc
+	sky_mat.sun_curve = 0.05
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.25, 0.3, 0.4)
-	env.ambient_light_energy = 0.5
+	env.ambient_light_energy = 0.45
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# Distance fog (always on) and volumetric fog (light beams and halos).
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.06, 0.08, 0.1)
+	env.fog_light_color = Color(0.05, 0.065, 0.085)
 	env.fog_density = 0.035
+	env.fog_sky_affect = 0.6
+	env.volumetric_fog_density = 0.022
+	env.volumetric_fog_albedo = Color(0.75, 0.8, 0.9)
+	env.volumetric_fog_emission = Color(0.012, 0.016, 0.024) # moonlit haze
+	env.volumetric_fog_anisotropy = 0.55 # light scatters forward: halos round lamps
+	env.volumetric_fog_length = 60.0
+	env.volumetric_fog_sky_affect = 0.3
+	env.volumetric_fog_temporal_reprojection_enabled = true
+	# Light bounce, contact shadows and reflections.
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 2.2
+	env.ssil_radius = 4.0
+	env.ssr_max_steps = 64
+	env.ssr_fade_in = 0.1
+	env.ssr_fade_out = 2.0
+	env.sdfgi_use_occlusion = true
+	env.sdfgi_energy = 0.8
+	env.sdfgi_cascades = 4
+	env.sdfgi_min_cell_size = 0.2
+	# Bloom round bright lights, film-like colour.
 	env.glow_enabled = true
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_intensity = 0.7
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 0.9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.1
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 0.85
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	parent.add_child(world_env)
@@ -203,6 +263,10 @@ static func build(parent: Node3D) -> Dictionary:
 	moon.light_color = Color(0.6, 0.7, 1.0)
 	moon.light_energy = 0.3
 	moon.shadow_enabled = true
+	moon.light_angular_distance = 0.6 # soft moon shadows
+	moon.light_volumetric_fog_energy = 0.6
+	moon.directional_shadow_max_distance = 70.0
+	moon.shadow_blur = 1.5
 	parent.add_child(moon)
 
 	var shop := _build_shop(region)
@@ -292,5 +356,7 @@ static func solid_box(parent: Node, center: Vector3, size: Vector3, color: Color
 	shape.shape = box_shape
 	body.add_child(shape)
 	Fx.add_mesh(body, Fx.box(size), color, Vector3.ZERO)
+	if SURFACE_FOR.has(color):
+		Surfaces.apply(body, SURFACE_FOR[color], color)
 	parent.add_child(body)
 	return body

@@ -70,6 +70,11 @@ var shake := 0.0
 var net_pos := Vector3.ZERO
 var net_rot := 0.0
 var net_pitch := 0.0
+var flashlight: SpotLight3D
+## Render layer for your own first-person gun and hands, so your flashlight
+## lights the world in front of you but doesn't blow out your hands.
+const VIEW_LAYER := 1 << 10
+var flashlight_on := true
 # Gun feel (first person)
 var aim_held := false
 var aim_amount := 0.0
@@ -131,6 +136,21 @@ func setup(id: int, pos: Vector3, player_look: Dictionary, is_bot: bool = false)
 	camera.fov = 80.0
 	camera.near = 0.03
 	head.add_child(camera)
+	# Flashlight (F turns yours on and off). Everyone else's is always on.
+	flashlight = SpotLight3D.new()
+	flashlight.position = Vector3(0.18, -0.2, -0.15)
+	flashlight.light_color = Color(1.0, 0.94, 0.82)
+	flashlight.light_energy = 3.5
+	flashlight.spot_range = 30.0
+	flashlight.spot_angle = 24.0
+	flashlight.spot_angle_attenuation = 1.6
+	flashlight.spot_attenuation = 1.2
+	flashlight.light_volumetric_fog_energy = 0.6 # a visible beam in the fog
+	flashlight.light_projector = _flashlight_pattern()
+	flashlight.light_size = 0.03
+	flashlight.shadow_bias = 0.04
+	flashlight.light_cull_mask = 0xFFFFF & ~VIEW_LAYER
+	head.add_child(flashlight)
 	gun_pivot = Node3D.new()
 	gun_pivot.position = GUN_BASE
 	camera.add_child(gun_pivot)
@@ -155,6 +175,7 @@ func setup(id: int, pos: Vector3, player_look: Dictionary, is_bot: bool = false)
 	Fx.add_mesh(knife, Fx.box(Vector3(0.07, 0.09, 0.08)), Color(0.87, 0.68, 0.53), Vector3(0, -0.02, 0.06))
 	for mi in knife.get_children():
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_set_view_layer(knife)
 	if is_bot:
 		return
 	# What gets sent to everyone else
@@ -184,6 +205,7 @@ func _ready() -> void:
 	body.visible = not is_local
 	name_tag.visible = not is_local
 	reset_loadout()
+	apply_graphics(int(Profile.settings.get("quality", 2.0)))
 	if is_local:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -208,6 +230,36 @@ func add_weapon(weapon: String) -> void:
 func refill_reserves() -> void:
 	for w in owned:
 		ammo[w]["reserve"] = Weapons.DATA[w]["reserve"]
+
+
+func _set_view_layer(root: Node) -> void:
+	for mi in root.find_children("*", "VisualInstance3D", true, false):
+		if mi is GeometryInstance3D:
+			mi.layers = VIEW_LAYER
+
+
+## Called when the graphics quality changes (see main.gd).
+func apply_graphics(q: int) -> void:
+	# Only your own flashlight casts shadows: shadows from every player's
+	# light would be slow with 8 players.
+	flashlight.shadow_enabled = is_local and q >= 1
+	flashlight.light_size = 0.03 if q >= 2 else 0.0
+
+
+## The light pattern of a real torch: a bright spot, a ring, and a dim edge.
+static func _flashlight_pattern() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.18, 0.3, 0.36, 0.7, 1.0])
+	g.colors = PackedColorArray([Color(1, 1, 1), Color(0.95, 0.95, 0.95), Color(0.7, 0.7, 0.7),
+			Color(0.85, 0.85, 0.85), Color(0.25, 0.25, 0.25), Color(0, 0, 0)])
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(0.5, 0.0)
+	tex.width = 256
+	tex.height = 256
+	return tex
 
 
 func teleport(pos: Vector3) -> void:
@@ -290,6 +342,10 @@ func _unhandled_input(event) -> void:
 		_throw_grenade()
 	elif event.is_action_pressed("melee"):
 		_melee()
+	elif event.is_action_pressed("flashlight"):
+		flashlight_on = not flashlight_on
+		flashlight.visible = flashlight_on
+		Sound.play("ui_click", -8.0, 0.05)
 	elif event.is_action_pressed("next_weapon"):
 		_cycle(1)
 	elif event.is_action_pressed("prev_weapon"):
@@ -490,6 +546,7 @@ func _update_gun_model() -> void:
 	pump_left = 0.0
 	var grip := gun_model.find_child("Foregrip", true, false) as Node3D
 	_add_hands(gun_model, grip.position if grip else Vector3(0, -0.05, -0.2))
+	_set_view_layer(gun_pivot)
 
 	# The gun other players see in your hand
 	if held_gun:

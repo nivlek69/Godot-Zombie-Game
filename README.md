@@ -86,6 +86,7 @@ Which address to use:
 | E | Buy (crate, doors, guns on pedestals, perk machines) / hold near a downed friend to revive |
 | G | Throw a grenade |
 | V | Knife attack |
+| F | Flashlight on / off |
 | Left click (while out) | Switch which teammate you're watching |
 | Tab | Scoreboard |
 | Esc | Menu (frees the mouse) |
@@ -173,6 +174,29 @@ Your progress is saved on your own PC and comes with you into anyone's game.
 - **Character tab:** choose your shirt, pants and skin colour, a hat, face gear
   and a backpack. More gear unlocks as you level up. Other players see your look.
 
+## Graphics
+
+The town is meant to look like a real place at night, all made in code
+(no downloaded textures):
+
+- **Realistic surfaces**: wet asphalt with puddles that reflect the lamps,
+  rough concrete, plaster, stone, wood grain and car paint. The textures are
+  generated from noise when the game starts (see `scripts/surfaces.gd`).
+- **Volumetric fog**: street lamps and flashlights glow through the mist.
+- **Flashlights**: everyone carries one (F turns yours off). Only yours casts
+  shadows, to keep games with 8 players smooth.
+- **Soft shadows, bounce light and reflections**, a night sky with a moon,
+  and film-like colour.
+
+Pick **Settings → Graphics quality** to match your PC:
+
+| Quality | What you get |
+| --- | --- |
+| Low | No lamp shadows or fog beams, lower resolution |
+| Medium | Moon shadows, fog light beams, soft corner shadows |
+| High (default) | All soft shadows, puddle reflections, nearby light bounce, smooth edges |
+| Ultra | Plus light bouncing around the whole town (needs a strong PC) |
+
 ## Sound and music
 
 Every sound effect and both music tracks are made from scratch by
@@ -222,6 +246,7 @@ Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
 | `player.gd` | A survivor: movement, camera, guns, ammo |
 | `zombie.gd` | A zombie: chasing, attacking, the zombie types |
 | `weapons.gd` | Stats for every gun (edit to rebalance) |
+| `surfaces.gd` | Realistic surfaces (asphalt, concrete, wood...) generated from noise |
 | `shop.gd` | Doors, guns on pedestals, perk machines and power-ups: prices and places |
 | `world_builder.gd` | Builds the map |
 | `hud.gd` | On-screen info while playing, radio messages, in-game menu |
@@ -236,4 +261,4 @@ what they hit.
 
 For testing there are command-line options, e.g.
 `Godot_v4.7.2-stable_win64_console.exe --path . -- --host --bot --quit-after=30`
-(see the top of `main.gd`). `--solo=2` starts a solo game with 2 AI teammates, `--start-wave=10` skips ahead. Add `--profile=test` so tests don't touch your real save.
+(see the top of `main.gd`). `--solo=2` starts a solo game with 2 AI teammates, `--start-wave=10` skips ahead, `--quality=3` tries a graphics level. Add `--profile=test` so tests don't touch your real save.

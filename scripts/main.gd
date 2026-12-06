@@ -15,6 +15,7 @@ extends Node3D
 ##   --bot                your player shoots the nearest zombie by itself
 ##   --aim                hold right-click (aim down sights), for screenshots
 ##   --test-extras        (host) buys doors/guns/perks, uses power-ups, a grenade and the knife
+##   --quality=N          graphics quality 0-3 for this run (not saved)
 ##   --start-wave=N       endless mode starts at wave N
 ##   --test-pause         (solo) opens the menu after 8 s and checks the game froze
 ##   --test-down          (solo) knocks you down after 6 s to test self-revive / AI revives
@@ -307,6 +308,7 @@ func _process(delta: float) -> void:
 	time += delta
 	if quit_after > 0.0 and time > quit_after:
 		_print_test_summary()
+		print("[fps] %d" % Engine.get_frames_per_second())
 		if screenshot_path != "":
 			get_viewport().get_texture().get_image().save_png(screenshot_path)
 		Profile.save_profile()
@@ -563,6 +565,9 @@ func _read_command_line() -> void:
 			quit_after = arg.get_slice("=", 1).to_float()
 		elif arg.begins_with("--screenshot="):
 			screenshot_path = arg.get_slice("=", 1)
+		elif arg.begins_with("--quality="):
+			Profile.settings["quality"] = arg.get_slice("=", 1).to_float()
+			apply_graphics()
 		elif arg.begins_with("--story="):
 			mode = "story"
 			chapter = arg.get_slice("=", 1).to_int() - 1
@@ -828,12 +833,25 @@ func on_fx_melee(attacker_id: int, hit: bool, pos: Vector3) -> void:
 
 ## Low / Medium / High from the Settings tab.
 func apply_graphics() -> void:
+	# 0 = low, 1 = medium, 2 = high, 3 = ultra
 	var q := int(Profile.settings.get("quality", 2.0))
 	for light in lamps:
 		light.shadow_enabled = q >= 2
+		light.light_size = 0.12 if q >= 2 else 0.0
 	moon.shadow_enabled = q >= 1
-	environment.glow_enabled = q >= 1
+	var env := environment
+	env.glow_enabled = q >= 1
+	env.volumetric_fog_enabled = q >= 1          # light beams and halos in the fog
+	env.fog_density = 0.035 if q == 0 else 0.016 # volumetric fog adds the rest
+	env.ssao_enabled = q >= 1                    # soft shadows in corners and under things
+	env.ssr_enabled = q >= 2                     # reflections in puddles
+	env.ssil_enabled = q >= 2                    # light bouncing off nearby surfaces
+	env.sdfgi_enabled = q >= 3                   # light bouncing around the whole town
 	var vp := get_viewport()
 	vp.scaling_3d_scale = 0.75 if q == 0 else 1.0
-	vp.msaa_3d = Viewport.MSAA_2X if q >= 2 else Viewport.MSAA_DISABLED
+	vp.use_taa = q >= 2                          # smooth edges, and steadier fog and reflections
+	vp.msaa_3d = Viewport.MSAA_2X if q >= 3 else Viewport.MSAA_DISABLED
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q == 1 else Viewport.SCREEN_SPACE_AA_DISABLED
+	for p in players_root.get_children():
+		if p.has_method("apply_graphics"):
+			p.apply_graphics(q)
