@@ -402,6 +402,13 @@ func _build_settings_tab() -> void:
 		settings_changed.emit())
 	quality_row.add_child(quality)
 	box.add_child(quality_row)
+	var rain_toggle := CheckButton.new()
+	rain_toggle.text = "Rain and thunder"
+	rain_toggle.button_pressed = float(Profile.settings.get("rain", 1.0)) > 0.5
+	rain_toggle.toggled.connect(func(on: bool) -> void:
+		Profile.set_setting("rain", 1.0 if on else 0.0)
+		settings_changed.emit())
+	box.add_child(rain_toggle)
 	var note := _label("Settings save automatically.", 15, HORIZONTAL_ALIGNMENT_LEFT)
 	note.modulate = Color(1, 1, 1, 0.6)
 	box.add_child(note)

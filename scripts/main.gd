@@ -15,7 +15,7 @@ extends Node3D
 ##   --bot                your player shoots the nearest zombie by itself
 ##   --aim                hold right-click (aim down sights), for screenshots
 ##   --test-extras        (host) buys doors/guns/perks, uses power-ups, a grenade and the knife
-##   --quality=N          graphics quality 0-3 for this run (not saved)
+##   --quality=N          graphics quality 0-3 for this run (not saved to the profile)
 ##   --start-wave=N       endless mode starts at wave N
 ##   --test-pause         (solo) opens the menu after 8 s and checks the game froze
 ##   --test-down          (solo) knocks you down after 6 s to test self-revive / AI revives
@@ -31,6 +31,7 @@ const Menu = preload("res://scripts/menu.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Weapons = preload("res://scripts/weapons.gd")
 const Shop = preload("res://scripts/shop.gd")
+const Weather = preload("res://scripts/weather.gd")
 const BotBrain = preload("res://scripts/bot_brain.gd")
 
 var world: NavigationRegion3D
@@ -39,6 +40,8 @@ var blinkers: Array = []
 var doors := {}
 var environment: Environment
 var moon: DirectionalLight3D
+var weather
+var quality_override := -1 # testing only (--quality=N)
 var applied_doors := []
 var spinners: Array = []
 var powerup_markers: Array = []
@@ -95,6 +98,10 @@ func _ready() -> void:
 	for n in [world, players_root, zombies_root, effects_root]:
 		n.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_build_beacon()
+	weather = Weather.new()
+	weather.name = "Weather"
+	weather.setup(environment, moon)
+	add_child(weather)
 
 	player_spawner = MultiplayerSpawner.new()
 	player_spawner.name = "PlayerSpawner"
@@ -566,7 +573,7 @@ func _read_command_line() -> void:
 		elif arg.begins_with("--screenshot="):
 			screenshot_path = arg.get_slice("=", 1)
 		elif arg.begins_with("--quality="):
-			Profile.settings["quality"] = arg.get_slice("=", 1).to_float()
+			quality_override = arg.get_slice("=", 1).to_int()
 			apply_graphics()
 		elif arg.begins_with("--story="):
 			mode = "story"
@@ -832,9 +839,14 @@ func on_fx_melee(attacker_id: int, hit: bool, pos: Vector3) -> void:
 # ================================================================ graphics quality
 
 ## Low / Medium / High from the Settings tab.
+## The graphics quality in use: 0 = low ... 3 = ultra.
+func graphics_quality() -> int:
+	return int(Profile.settings.get("quality", 2.0)) if quality_override < 0 else quality_override
+
+
 func apply_graphics() -> void:
 	# 0 = low, 1 = medium, 2 = high, 3 = ultra
-	var q := int(Profile.settings.get("quality", 2.0))
+	var q := graphics_quality()
 	for light in lamps:
 		light.shadow_enabled = q >= 2
 		light.light_size = 0.12 if q >= 2 else 0.0
@@ -847,6 +859,8 @@ func apply_graphics() -> void:
 	env.ssr_enabled = q >= 2                     # reflections in puddles
 	env.ssil_enabled = q >= 2                    # light bouncing off nearby surfaces
 	env.sdfgi_enabled = q >= 3                   # light bouncing around the whole town
+	if weather:
+		weather.apply(q, float(Profile.settings.get("rain", 1.0)) > 0.5)
 	var vp := get_viewport()
 	vp.scaling_3d_scale = 0.75 if q == 0 else 1.0
 	vp.use_taa = q >= 2                          # smooth edges, and steadier fog and reflections

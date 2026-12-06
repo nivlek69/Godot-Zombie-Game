@@ -27,6 +27,7 @@ const KINDS := {
 
 static var _textures := {}
 static var _materials := {}
+static var _wetness := 0.0
 
 
 ## A material for `kind`, tinted `color`. Same kind + colour = shared material.
@@ -50,7 +51,9 @@ static func material(kind: String, color: Color) -> StandardMaterial3D:
 	mat.uv1_triplanar_sharpness = 4.0
 	mat.uv1_scale = Vector3.ONE * float(k["scale"]) / Vector3(k["stretch"])
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.set_meta("dry_color", mat.albedo_color)
 	_materials[key] = mat
+	_wet(mat)
 	return mat
 
 
@@ -110,3 +113,17 @@ static func _ramp(offsets: Array, values: Array) -> Gradient:
 	g.offsets = PackedFloat32Array(offsets)
 	g.colors = colors
 	return g
+
+
+## 0 = dry, 1 = soaked by rain: darker and shinier everywhere (puddles are
+## always shiny). Called by weather.gd.
+static func set_wetness(amount: float) -> void:
+	_wetness = clampf(amount, 0.0, 1.0)
+	for mat in _materials.values():
+		_wet(mat)
+
+
+static func _wet(mat: StandardMaterial3D) -> void:
+	var dry: Color = mat.get_meta("dry_color", mat.albedo_color)
+	mat.albedo_color = dry.darkened(0.18 * _wetness)
+	mat.roughness = lerpf(1.0, 0.62, _wetness)

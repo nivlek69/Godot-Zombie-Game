@@ -341,6 +341,7 @@ func _init() -> void:
 	_make_music()
 	# Added later; made last so the sounds above come out exactly the same.
 	_make_extras()
+	_make_weather()
 	print("Done in %.1f s." % ((Time.get_ticks_msec() - started) / 1000.0))
 	quit()
 
@@ -636,3 +637,41 @@ func _make_extras() -> void:
 	mix(door, clank(0.3, 500.0, 10.0), 0.6, 0.8)
 	mix(door, thump(0.8, 50.0, 6.0, 0.5), 0.7, 0.9)
 	save("door_open", normalize(door))
+
+
+## Rain and thunder (added after the extras, so everything above stays the same).
+func _make_weather() -> void:
+	# Steady rain: a soft hiss, heavier drops pattering, and a low wash.
+	var length := 20.0
+	var rain := buf(length)
+	var hiss := SVF.new(5200.0, 0.4)
+	var wash := LP.new(400.0)
+	for i in rain.size():
+		var t := float(i) / RATE
+		var swell := 0.85 + 0.1 * sin(TAU * t / 10.0) + 0.05 * sin(TAU * t / 4.0)
+		rain[i] = (hiss.bp(noise()) * 0.55 + wash.run(noise()) * 0.5) * swell
+	for k in 2600:
+		var drop := noise_burst(rng.randf_range(0.006, 0.02), rng.randf_range(1800.0, 6000.0), 260.0)
+		mix(rain, drop, rng.randf_range(0.0, length), rng.randf_range(0.05, 0.35), true)
+	save("rain", rain, true)
+
+	# Thunder: a sharp crack (when it's close), then a long rolling rumble.
+	for v in 2:
+		var length_t := 7.0
+		var th := buf(length_t)
+		var low := LP.new(110.0)
+		var mid := LP.new(500.0)
+		var roll := 0.0
+		var roll_target := 1.0
+		var close := v == 0
+		for i in th.size():
+			var t := float(i) / RATE
+			if i % 900 == 0:
+				roll_target = rng.randf_range(0.3, 1.0)
+			roll = lerpf(roll, roll_target, 0.0015)
+			var env_amp := minf(t / 0.25, 1.0) * exp(-t * 0.55) * roll
+			th[i] = low.run(noise()) * 3.0 * env_amp + mid.run(noise()) * 0.6 * env_amp * exp(-t * 1.2)
+		if close:
+			mix(th, noise_burst(0.5, 4000.0, 9.0), 0.0, 0.9)
+			mix(th, noise_burst(0.9, 1200.0, 5.0), 0.05, 0.7)
+		save("thunder_%d" % (v + 1), th)

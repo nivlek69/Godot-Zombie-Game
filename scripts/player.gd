@@ -205,7 +205,7 @@ func _ready() -> void:
 	body.visible = not is_local
 	name_tag.visible = not is_local
 	reset_loadout()
-	apply_graphics(int(Profile.settings.get("quality", 2.0)))
+	apply_graphics(main.graphics_quality() if main else int(Profile.settings.get("quality", 2.0)))
 	if is_local:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 

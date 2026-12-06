@@ -187,12 +187,17 @@ The town is meant to look like a real place at night, all made in code
   shadows, to keep games with 8 players smooth.
 - **Soft shadows, bounce light and reflections**, a night sky with a moon,
   and film-like colour.
-
+- **Rain and thunder**: rain falls around you and shows up in the lamp light
+  and your flashlight, splashes on the ground (High and Ultra), soaks every
+  surface and thickens the fog. Lightning lights up the town now and then,
+  followed by thunder (sooner and louder when it's close). It stops at roofs
+  from Medium up. Turn it off in **Settings → Rain and thunder**. The code is
+  in `scripts/weather.gd`; the sounds are made by `tools/make_sounds.gd`.
 Pick **Settings → Graphics quality** to match your PC:
 
 | Quality | What you get |
 | --- | --- |
-| Low | No lamp shadows or fog beams, lower resolution |
+| Low | No lamp shadows or fog beams, lower resolution, lighter rain |
 | Medium | Moon shadows, fog light beams, soft corner shadows |
 | High (default) | All soft shadows, puddle reflections, nearby light bounce, smooth edges |
 | Ultra | Plus light bouncing around the whole town (needs a strong PC) |
@@ -246,6 +251,7 @@ Everything is in `scripts/`; the only scene is `scenes/main.tscn`.
 | `player.gd` | A survivor: movement, camera, guns, ammo |
 | `zombie.gd` | A zombie: chasing, attacking, the zombie types |
 | `weapons.gd` | Stats for every gun (edit to rebalance) |
+| `weather.gd` | Rain, splashes, lightning and thunder |
 | `surfaces.gd` | Realistic surfaces (asphalt, concrete, wood...) generated from noise |
 | `shop.gd` | Doors, guns on pedestals, perk machines and power-ups: prices and places |
 | `world_builder.gd` | Builds the map |
